@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.3.0
+// @version      1.4.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
 
   // ============================================================
   // 1. Settings
@@ -102,10 +102,8 @@
       { key: 'artCardChecks', label: 'Tick pieces done on the card', def: true, parent: 'artifacts' }
     ]},
     { title: 'Goal Presets', options: [
-      { key: 'goalsMax', label: '⤒ Max Goals button', def: true,
-        info: 'Active characters/weapons: Lv 90, talents 9/9/9. Button is on the second row.' },
-      { key: 'goalsNext', label: '⇡ Next Goals button', def: true,
-        info: 'Active characters/weapons: next ascension star, talents +1 (max 9). Button is on the second row.' }
+      { key: 'goalsPane', label: '🎯 Set Goals button', def: true, migrate: 'goalsMax',
+        info: 'Opens a pane to set goals on active characters/weapons (or one section): a custom target, the next step, or max. Nothing is set below where it is now. Button is on the second row.' }
     ]}
   ];
   const ALL_OPTIONS = GROUPS.flatMap(g => g.options);
@@ -531,17 +529,37 @@
   }
 
   // ============================================================
-  // The two presets (all values 0-indexed like the planner)
+  // Goal rules (all values 0-indexed like the planner)
   // ============================================================
-  function maxGoal(d) {
-    const g = { level: CAPS[d.maxAsc] - 1, ascension: d.maxAsc };
-    g.level = Math.max(g.level, d.cur.level);              // never below current
-    g.ascension = Math.max(g.ascension, d.cur.ascension);
+  // Level steps exactly as the site's level selector does them: the 14 picks
+  // in its drop-down, and ± moving one level, or across an ascension star at
+  // a cap (20 -> 20★ -> 21 ...). Levels 10 and 30 have no star.
+  const LEVEL_OPTIONS = [[0, 0], [19, 0], [19, 1], [39, 1], [39, 2], [49, 2], [49, 3], [59, 3],
+                         [59, 4], [69, 4], [69, 5], [79, 5], [79, 6], [89, 6]];
+  function starred(l, a) {
+    return (l === 19 && a === 1) || (l === 39 && a === 2) || (l === 49 && a === 3) ||
+           (l === 59 && a === 4) || (l === 69 && a === 5) || (l === 79 && a === 6);
+  }
+  function lvDec(l, a) { return starred(l, a) ? [l, a - 1] : [Math.max(0, l - 1), a]; }
+  function lvInc(l, a) {
+    if (l >= 89) return [89, 6];
+    return (l % 10 !== 9 || l === 9 || l === 29 || starred(l, a)) ? [l + 1, a] : [l, a + 1];
+  }
+  function pairGE(x, y) { return x.level > y.level || (x.level === y.level && x.ascension >= y.ascension); }
+
+  // A fixed target, checked part by part: anything already at or past the
+  // target keeps its current value as the goal; the rest moves to the target.
+  function targetGoal(d, t) {
+    let lv = { level: t.level, ascension: t.ascension };
+    if (lv.ascension > d.maxAsc) lv = { level: CAPS[d.maxAsc] - 1, ascension: d.maxAsc };
+    const cur = { level: d.cur.level, ascension: d.cur.ascension };
+    const g = pairGE(cur, lv) ? cur : lv;
+    const out = { level: g.level, ascension: g.ascension };
     if (!d.isWeapon) {
       const ct = Array.isArray(d.cur.talents) ? d.cur.talents : [0, 0, 0];
-      g.talents = [0, 1, 2].map(i => Math.max(TALENT_GOAL - 1, ct[i] || 0));
+      out.talents = [0, 1, 2].map(i => Math.max(t.talents[i], ct[i] || 0));
     }
-    return g;
+    return out;
   }
 
   // One ascension star past where the entry is now: phase A ends at CAPS[A],
@@ -568,13 +586,9 @@
   // ============================================================
   // Display helpers
   // ============================================================
-  const ASC_AT = { 20: 1, 40: 2, 50: 3, 60: 4, 70: 5, 80: 6 };
-  function fmtLevel(level0, asc) {
-    const lv = level0 + 1;
-    return `${lv}${typeof ASC_AT[lv] === 'number' && asc >= ASC_AT[lv] ? '★' : ''}`;
-  }
+  function fmtLevel(level0, asc) { return `${level0 + 1}${starred(level0, asc) ? '★' : ''}`; }
   function fmtGoal(data, isWeapon) {
-    let s = `Lv ${fmtLevel(data.level, data.ascension)}`;
+    let s = fmtLevel(data.level, data.ascension);
     if (!isWeapon && Array.isArray(data.talents)) s += ` · ${data.talents.map(t => t + 1).join('/')}`;
     return s;
   }
@@ -591,42 +605,52 @@
     return seen[base] === 1 ? base : `${base}#${seen[base]}`;
   }
 
+  // Section membership by selection index, from the Section Organizer.
+  function sectionsInfo() {
+    const s = window.__gcSections;
+    if (!s || typeof s.state !== 'function' || typeof s.membership !== 'function') return null;
+    try {
+      const st = s.state();
+      return { list: (st.sections || []).map(x => ({ id: x.id, name: x.name, color: x.color })), membership: s.membership };
+    } catch (e) { return null; }
+  }
+
   // ============================================================
-  // Plan, confirm, apply
+  // Plan and apply
   // ============================================================
-  function plan(kind) {
+  // opts: { mode: 'target' | 'next', chars, weapons (booleans),
+  //         char: { level, ascension, talents[3] }, weapon: { level, ascension },
+  //         scope: 'all' | <section id> }
+  function plan(opts) {
     const hub = findHub();
     if (!hub) return { error: 'Could not reach the planner’s data. The site may have changed; nothing was done.' };
+    let member = null;
+    if (opts.scope !== 'all') {
+      const info = sectionsInfo();
+      if (!info) return { error: 'Sections aren’t available right now, so a section can’t be chosen.' };
+      member = info.membership();
+      if (!member) return { error: 'Could not read which cards are in which section.' };
+    }
     const ns = namespaces();
     const changes = [];
-    let paused = 0, unreadable = 0, unchanged = 0;
+    let paused = 0, unreadable = 0, unchanged = 0, skipped = 0;
     const seen = {};
     hub.selection.forEach((entry, i) => {
       const id = identity(entry, seen);
+      if (member && member[i] !== opts.scope) return;
       const d = describe(hub, entry, ns);
       if (!d) { unreadable++; return; }
+      if (d.isWeapon ? !opts.weapons : !opts.chars) { skipped++; return; }
       if (d.paused) { paused++; return; }
-      const g = kind === 'max' ? maxGoal(d) : nextGoal(d);
+      const g = opts.mode === 'next' ? nextGoal(d) : targetGoal(d, d.isWeapon ? opts.weapon : opts.char);
       if (sameGoal(entry.data, g)) { unchanged++; return; }
       changes.push({ index: i, id, name: d.name, isWeapon: d.isWeapon, before: {
         level: entry.data.level, ascension: entry.data.ascension,
         talents: Array.isArray(entry.data.talents) ? entry.data.talents.slice() : undefined
-      }, after: g });
+      }, after: g, atCurrent: pairGE({ level: d.cur.level, ascension: d.cur.ascension }, g) &&
+                              (!g.talents || g.talents.every((t, k) => t <= ((d.cur.talents || [])[k] || 0))) });
     });
-    return { hub, changes, paused, unreadable, unchanged, total: hub.selection.length };
-  }
-
-  function summary(p, title) {
-    const lines = p.changes.slice(0, 14).map(c =>
-      `${c.name}: ${fmtGoal(c.before, c.isWeapon)}  →  ${fmtGoal(c.after, c.isWeapon)}`);
-    if (p.changes.length > 14) lines.push(`…and ${p.changes.length - 14} more`);
-    const notes = [];
-    if (p.unchanged) notes.push(`${p.unchanged} already set`);
-    if (p.paused) notes.push(`${p.paused} paused (skipped)`);
-    if (p.unreadable) notes.push(`${p.unreadable} unreadable (skipped)`);
-    return `${title}\nChange goals on ${p.changes.length} active entr${p.changes.length === 1 ? 'y' : 'ies'}?\n\n` +
-      lines.join('\n') + (notes.length ? `\n\n${notes.join(' · ')}` : '') +
-      '\n\nYou can undo this from ⚙ More → Undo goal change.';
+    return { hub, changes, paused, unreadable, unchanged, skipped, total: hub.selection.length };
   }
 
   function deepCopy(x) { return JSON.parse(JSON.stringify(x)); }
@@ -655,31 +679,22 @@
     return null;
   }
 
-  function run(kind) {
-    const title = kind === 'max' ? '⤒ Max Goals (Lv 90, talents 9/9/9)' : '⇡ Next Goals (next ascension star, talents +1)';
-    const p = plan(kind);
-    if (p.error) { alert(p.error); return; }
-    if (!p.changes.length) {
-      alert(`${title}\n\nNothing to change: every active entry already has these goals.` +
-        (p.paused ? `\n(${p.paused} paused entr${p.paused === 1 ? 'y' : 'ies'} skipped.)` : ''));
-      return;
+  function apply(opts, shown) {
+    // Re-read right before writing, and only go ahead if the plan is still
+    // the one on screen.
+    const again = plan(opts);
+    if (again.error) return again.error;
+    if (again.changes.length !== shown.changes.length ||
+        again.changes.some((c, i) => c.id !== shown.changes[i].id)) {
+      return 'The planner changed while this was open. Nothing was done; check the list and try again.';
     }
-    if (!confirm(summary(p, title))) return;
-
-    // Re-read right before writing, in case the planner changed while the
-    // dialog was open, and only proceed if the plan is still the same.
-    const again = plan(kind);
-    if (again.error || again.total !== p.total || again.changes.length !== p.changes.length ||
-        again.changes.some((c, i) => c.id !== p.changes[i].id)) {
-      alert('The planner changed while the dialog was open. Nothing was done; please try again.');
-      return;
-    }
-    const undo = { kind, at: Date.now(), total: again.total,
+    const undoRec = { kind: opts.mode === 'next' ? 'Next step' : 'Set Goals', at: Date.now(), total: again.total,
       entries: again.changes.map(c => ({ id: c.id, before: c.before, after: c.after })) };
     const err = commit(again.hub, again.changes.map(c => ({ index: c.index, goal: c.after })));
-    if (err) { alert(`Aborted — ${err}. Nothing was changed.`); return; }
-    try { localStorage.setItem(UNDO_KEY, JSON.stringify(undo)); } catch (e) { /* storage blocked */ }
-    console.log(`[gc-goals] ${kind}: changed ${again.changes.length} entr${again.changes.length === 1 ? 'y' : 'ies'}`);
+    if (err) return `Aborted — ${err}. Nothing was changed.`;
+    try { localStorage.setItem(UNDO_KEY, JSON.stringify(undoRec)); } catch (e) { /* storage blocked */ }
+    console.log(`[gc-goals] changed ${again.changes.length} entr${again.changes.length === 1 ? 'y' : 'ies'}`);
+    return null;
   }
 
   function savedUndo() {
@@ -689,14 +704,25 @@
     } catch (e) { return null; }
   }
 
+  // Small message at the bottom of the screen instead of browser pop-ups.
+  function toast(msg, bad) {
+    document.querySelectorAll('.gsg-toast').forEach(t => t.remove());
+    const t = document.createElement('div');
+    t.className = 'gsg-toast' + (bad ? ' bad' : '');
+    t.textContent = msg;
+    t.style.bottom = `${bottomReserve() + 24}px`;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), bad ? 7000 : 4500);
+  }
+
   // Undo matches entries by identity, not position, so reordering since the
   // change (e.g. Sync order) doesn't matter. An entry whose goal was edited
   // since is left alone rather than overwritten.
   function undo() {
     const u = savedUndo();
-    if (!u) { alert('No goal change to undo.'); return; }
+    if (!u) { toast('No goal change to undo.'); return; }
     const hub = findHub();
-    if (!hub) { alert('Could not reach the planner’s data. Nothing was done.'); return; }
+    if (!hub) { toast('Could not reach the planner’s data. Nothing was done.', true); return; }
     const seen = {};
     const byId = new Map();
     hub.selection.forEach((entry, i) => byId.set(identity(entry, seen), i));
@@ -711,35 +737,414 @@
       if (Array.isArray(e.before.talents)) goal.talents = e.before.talents;
       edits.push({ index: i, goal });
     }
-    if (!edits.length) {
-      alert('Nothing to undo: those entries were removed or their goals were edited since.');
-      return;
-    }
-    const label = u.kind === 'max' ? 'Max Goals' : 'Next Goals';
-    const skipped = [];
-    if (edited) skipped.push(`${edited} edited since (left as is)`);
-    if (missing) skipped.push(`${missing} no longer on the planner`);
-    if (!confirm(`Undo the last ${label} change?\nRestores the previous goals on ${edits.length} entr${edits.length === 1 ? 'y' : 'ies'}.` +
-      (skipped.length ? `\n\n${skipped.join(' · ')}` : ''))) return;
+    if (!edits.length) { toast('Nothing to undo: those entries were removed or their goals were edited since.'); return; }
     const err = commit(hub, edits);
-    if (err) { alert(`Aborted — ${err}. Nothing was changed.`); return; }
+    if (err) { toast(`Aborted — ${err}. Nothing was changed.`, true); return; }
     try { localStorage.removeItem(UNDO_KEY); } catch (e) { /* storage blocked */ }
+    const notes = [];
+    if (edited) notes.push(`${edited} edited since, left as is`);
+    if (missing) notes.push(`${missing} no longer on the planner`);
+    toast(`Restored the previous goals on ${edits.length} entr${edits.length === 1 ? 'y' : 'ies'}.` +
+          (notes.length ? ` (${notes.join(' · ')})` : ''));
   }
 
   // ============================================================
-  // Integration: Section Organizer puts these on its second row and
-  // its ⚙ More menu when it finds this object.
+  // The Set Goals pane (laid out like the site's character edit pane)
+  // ============================================================
+  const PANE_KEY = 'gc-set-goals-v1';
+  const DEFAULTS = {
+    mode: 'target', scope: 'all', chars: true, weapons: false,
+    char: { level: 89, ascension: 6, talents: [8, 8, 8] },
+    weapon: { level: 89, ascension: 6 }
+  };
+  function loadPaneState() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(PANE_KEY) || '{}') || {}; } catch (e) { s = {}; }
+    const o = deepCopy(DEFAULTS);
+    if (s.mode === 'next') o.mode = 'next';
+    if (typeof s.scope === 'string') o.scope = s.scope;
+    if (typeof s.chars === 'boolean') o.chars = s.chars;
+    if (typeof s.weapons === 'boolean') o.weapons = s.weapons;
+    const okLv = (x) => x && Number.isInteger(x.level) && x.level >= 0 && x.level <= 89 &&
+                        Number.isInteger(x.ascension) && x.ascension >= 0 && x.ascension <= 6;
+    if (okLv(s.char) && Array.isArray(s.char.talents) && s.char.talents.length === 3 &&
+        s.char.talents.every(t => Number.isInteger(t) && t >= 0 && t <= 9)) o.char = s.char;
+    if (okLv(s.weapon)) o.weapon = { level: s.weapon.level, ascension: s.weapon.ascension };
+    return o;
+  }
+  function savePaneState(o) { try { localStorage.setItem(PANE_KEY, JSON.stringify(o)); } catch (e) { /* ignore */ } }
+
+  const paneCss = `
+    .gsg-modal { width: min(560px, 96vw); grid-template-rows: auto 1fr auto; }
+    .gsg-title { padding: 10px 14px; text-align: center; font-size: 24px; font-weight: 800; color: #ece5d8;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+      background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
+    .gsg-content { overflow: auto; padding: 6px 14px; min-height: 0; }
+    .gsg-sec { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .gsg-sec:last-child { border-bottom: none; }
+    .gsg-name { text-align: center; color: #ffd780; font-size: 18px; font-weight: 700; margin-bottom: 6px; }
+    .gsg-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 8px 16px; }
+    .gsg-row + .gsg-row { margin-top: 8px; }
+    .gsg-field { display: flex; flex-direction: column; align-items: center; }
+    .gsg-field > h3 { text-align: center; font-size: 15px; font-weight: 600; color: #ccc; margin-bottom: 3px; }
+    .gsg-off { opacity: 0.35; pointer-events: none; }
+    .gsg-hint { text-align: center; font-size: 11.5px; color: rgba(236,229,216,0.55); margin-top: 6px; }
+    .gsg-radio .gcm-option { font-size: 14px; padding: 4px 6px; }
+    .gsg-radio.gsg-many .gcm-options { flex-wrap: wrap; }
+    .gsg-radio.gsg-many .gcm-option { flex: 1 0 auto; width: auto !important; min-width: 30%; }
+    .gsg-list { max-height: min(240px, 32vh); overflow: auto; padding: 2px 4px;
+      background: rgba(0,0,0,0.25); border-radius: 5px; box-shadow: inset 0 0 4px rgba(0,0,0,0.6); }
+    .gsg-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 3px 10px; align-items: center;
+      font-size: 12.5px; font-weight: 600; color: #ece5d8; padding: 4px 2px; }
+    .gsg-grid .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gsg-grid .k { font-size: 10px; color: rgba(236,229,216,0.45); text-transform: uppercase; letter-spacing: 0.5px; }
+    .gsg-grid .o { color: rgba(236,229,216,0.5); text-decoration: line-through; text-align: right; white-space: nowrap; }
+    .gsg-grid .w { color: #8de3a6; white-space: nowrap; }
+    .gsg-grid .w i { font-style: normal; color: rgba(236,229,216,0.4); }
+    .gsg-grid .w small { color: rgba(236,229,216,0.5); font-size: 10.5px; }
+    .gsg-empty { text-align: center; font-size: 13px; color: rgba(236,229,216,0.6); padding: 10px; }
+    .gsg-note { text-align: center; font-size: 11.5px; color: rgba(236,229,216,0.6); margin-top: 6px; }
+    .gsg-err { text-align: center; font-size: 13px; font-weight: 600; color: #ff8a8a; margin-top: 6px; }
+    .gsg-foot { display: flex; justify-content: center; gap: 70px; padding: 10px; }
+    .gsg-foot button[disabled] { opacity: 0.35; cursor: default; }
+    .gsg-lvpick { position: absolute; z-index: 10060; }
+    .gsg-lvback { position: fixed; inset: 0; z-index: 10055; }
+    .gsg-toast { position: fixed; left: 50%; transform: translateX(-50%); z-index: 100000; max-width: min(520px, 92vw);
+      padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff;
+      background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
+    .gsg-toast.bad { background: rgba(185,28,28,0.95); }
+  `;
+  const styleEl = document.createElement('style');
+  styleEl.textContent = paneCss;
+  document.head.appendChild(styleEl);
+
+  function incDec(kind, disabled, onClick) {
+    const k = kind === 'dec' ? 'IncDecButtons_dec' : 'IncDecButtons_inc';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = cls('', disabled ? 'IncDecButtons_disable' : 'IncDecButtons_button', k);
+    for (const part of ['IncDecButtons_glow', 'IncDecButtons_innerborder', 'IncDecButtons_inner']) {
+      const d = document.createElement('div');
+      d.className = cls('', part, k);
+      b.appendChild(d);
+    }
+    const img = document.createElement('div');
+    img.className = cls('', 'IncDecButtons_img', kind === 'dec' ? 'IncDecButtons_minus' : 'IncDecButtons_plus');
+    b.appendChild(img);
+    if (!disabled) b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function levelField(title, v, onChange) {
+    const f = document.createElement('div');
+    f.className = 'gsg-field';
+    const h = document.createElement('h3');
+    h.textContent = title;
+    f.appendChild(h);
+    const ls = document.createElement('div');
+    ls.className = nc('LevelSelect_levelSelect');
+    const sw = document.createElement('div');
+    sw.className = nc('LevelSelect_selectWrapper');
+    sw.appendChild(incDec('dec', v.level === 0 && v.ascension === 0,
+      () => { const [l, a] = lvDec(v.level, v.ascension); onChange({ level: l, ascension: a }); }));
+    const sel = document.createElement('button');
+    sel.type = 'button';
+    sel.className = nc('LevelSelect_select');
+    sel.innerHTML = `<div class="${nc('LevelSelect_inner')}"></div><div class="${nc('LevelSelect_border')}"></div>` +
+      `<div class="${nc('LevelSelect_label')}"><p>${v.level + 1}</p>${starred(v.level, v.ascension) ? `<div class="${nc('LevelSelect_star')}"></div>` : ''}</div>` +
+      `<div class="${nc('LevelSelect_arrowWrapper')}"><div class="${nc('LevelSelect_arrow')}"></div></div>`;
+    sel.addEventListener('click', () => openLevelPicker(sel, onChange));
+    sw.appendChild(sel);
+    sw.appendChild(incDec('inc', v.level >= 89,
+      () => { const [l, a] = lvInc(v.level, v.ascension); onChange({ level: l, ascension: a }); }));
+    ls.appendChild(sw);
+    f.appendChild(ls);
+    return f;
+  }
+
+  // The site's drop-down of 14 levels, in the same classes.
+  function openLevelPicker(anchor, onChange) {
+    const r = anchor.getBoundingClientRect();
+    const back = document.createElement('div');
+    back.className = 'gsg-lvback';
+    const box = document.createElement('div');
+    box.className = cls('gsg-lvpick', 'LevelSelect_options');
+    box.style.top = `${window.scrollY + r.y}px`;
+    box.style.left = `${window.scrollX + r.x}px`;
+    const close = () => { back.remove(); box.remove(); };
+    back.addEventListener('mousedown', close);
+    LEVEL_OPTIONS.forEach(([l, a]) => {
+      const w = document.createElement('div');
+      w.className = nc('LevelSelect_levelOptionWrapper');
+      w.style.width = (l === 0 || l === 89) ? '100%' : '50%';
+      const o = document.createElement('div');
+      o.className = nc('LevelSelect_levelOption');
+      o.innerHTML = `<p>${l + 1}</p>${starred(l, a) ? `<div class="${nc('LevelSelect_star')}"></div>` : ''}`;
+      o.addEventListener('click', () => { close(); onChange({ level: l, ascension: a }); });
+      w.appendChild(o);
+      box.appendChild(w);
+    });
+    document.body.appendChild(back);
+    document.body.appendChild(box);
+    // Keep it on screen.
+    const br = box.getBoundingClientRect();
+    if (br.bottom > window.innerHeight - 8) box.style.top = `${window.scrollY + Math.max(8, window.innerHeight - br.height - 8)}px`;
+    if (br.right > window.innerWidth - 8) box.style.left = `${window.scrollX + Math.max(8, window.innerWidth - br.width - 8)}px`;
+  }
+
+  function crementField(title, value, min, max, onChange) {
+    const f = document.createElement('div');
+    f.className = cls('gsg-field', 'CrementInput_crement');
+    const h = document.createElement('h3');
+    h.textContent = title;
+    f.appendChild(h);
+    const ui = document.createElement('div');
+    ui.className = nc('CrementInput_interface');
+    ui.appendChild(incDec('dec', value <= min, () => onChange(value - 1)));
+    const iw = document.createElement('div');
+    iw.className = nc('CrementInput_input');
+    const box = document.createElement('div');
+    box.className = nc('Input_input');
+    box.innerHTML = `<div class="${nc('Input_glow')}"></div><div class="${nc('Input_innerborder')}"></div>`;
+    const input = document.createElement('input');
+    input.className = nc('Input_inner');
+    input.type = 'number';
+    input.style.fontSize = '20px';
+    input.style.color = 'black';
+    input.value = String(value);
+    input.addEventListener('focus', () => input.select());
+    input.addEventListener('keyup', (e) => { if (e.key === 'Enter') input.blur(); });
+    input.addEventListener('change', () => {
+      const n = parseInt(input.value, 10);
+      onChange(Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : value);
+    });
+    box.appendChild(input);
+    iw.appendChild(box);
+    ui.appendChild(iw);
+    ui.appendChild(incDec('inc', value >= max, () => onChange(value + 1)));
+    f.appendChild(ui);
+    return f;
+  }
+
+  function colorButton(color, img, title, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.title = title;
+    b.className = nc('ColorButton_button');
+    b.innerHTML = `<div class="${nc('ColorButton_glow')}"></div><div class="${nc('ColorButton_innerborder')}"></div>` +
+      `<div class="${nc('ColorButton_inner')}" style="background-color:${color}"></div>` +
+      `<div class="${nc('ColorButton_img')}"><div class="containedImage" style="background-image:url('${img}')"></div></div>`;
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  let pane = null;
+
+  function radio(key, label, choices, value, onPick) {
+    const w = radioWidget({ key, label, choices }, { [key]: value }, onPick);
+    w.classList.add('gsg-radio');
+    if (choices.length > 3) w.classList.add('gsg-many');
+    return w;
+  }
+
+  function section(title, ...nodes) {
+    const s = document.createElement('div');
+    s.className = 'gsg-sec';
+    if (title) {
+      const n = document.createElement('div');
+      n.className = 'gsg-name';
+      n.textContent = title;
+      s.appendChild(n);
+    }
+    nodes.forEach(x => x && s.appendChild(x));
+    return s;
+  }
+  function row(...nodes) {
+    const r = document.createElement('div');
+    r.className = 'gsg-row';
+    nodes.forEach(x => x && r.appendChild(x));
+    return r;
+  }
+
+  function renderPane() {
+    if (!pane) return;
+    const o = pane.state;
+    const content = pane.content;
+    const keepScroll = content.scrollTop;
+    const listScroll = pane.listEl ? pane.listEl.scrollTop : 0;
+    pane.listEl = null;
+    content.innerHTML = '';
+    const upd = (fn) => { fn(); savePaneState(o); pane.error = null; renderPane(); };
+
+    // Apply to
+    const info = sectionsInfo();
+    const scopes = [['all', 'All active']].concat(info ? info.list.map(s => [s.id, s.name]) : []);
+    if (!scopes.some(s => s[0] === o.scope)) o.scope = 'all';
+    content.appendChild(section(null, radio('scope', 'Apply to', scopes, o.scope, (v) => upd(() => { o.scope = v; }))));
+
+    // Preset
+    const presetHint = document.createElement('div');
+    presetHint.className = 'gsg-hint';
+    presetHint.textContent = o.mode === 'next'
+      ? 'Each entry goes one ascension star and one talent level past where it is now (talents up to 9).'
+      : 'Nothing is set below where it is now: anything already at or past the target keeps its current value.';
+    const maxBtn = radio('preset', 'Preset', [['target', 'Custom target'], ['next', 'Next step'], ['max', 'Max (90 · 9/9/9)']],
+      o.mode, (v) => upd(() => {
+        if (v === 'max') {
+          o.mode = 'target';
+          o.char = { level: 89, ascension: 6, talents: [8, 8, 8] };
+          o.weapon = { level: 89, ascension: 6 };
+        } else o.mode = v;
+      }));
+    content.appendChild(section(null, maxBtn, presetHint));
+
+    // Characters
+    const charOn = radio('chars', 'Characters', [[true, 'Set'], [false, 'Don’t change']], o.chars,
+      (v) => upd(() => { o.chars = v; }));
+    const charFields = document.createElement('div');
+    if (!o.chars || o.mode === 'next') charFields.className = 'gsg-off';
+    charFields.appendChild(row(levelField('Lv.', o.char, (v) => upd(() => { o.char.level = v.level; o.char.ascension = v.ascension; }))));
+    charFields.appendChild(row(...['Attack', 'Skill', 'Burst'].map((t, i) =>
+      crementField(t, o.char.talents[i] + 1, 1, 10, (n) => upd(() => { o.char.talents[i] = n - 1; })))));
+    content.appendChild(section(null, charOn, charFields));
+
+    // Weapons
+    const weapOn = radio('weapons', 'Weapons', [[true, 'Set'], [false, 'Don’t change']], o.weapons,
+      (v) => upd(() => { o.weapons = v; }));
+    const weapFields = document.createElement('div');
+    if (!o.weapons || o.mode === 'next') weapFields.className = 'gsg-off';
+    weapFields.appendChild(row(levelField('Lv.', o.weapon, (v) => upd(() => { o.weapon.level = v.level; o.weapon.ascension = v.ascension; }))));
+    content.appendChild(section(null, weapOn, weapFields));
+
+    // Changes
+    const p = (o.chars || o.weapons) ? plan(o) : { changes: [], paused: 0, unreadable: 0, unchanged: 0, skipped: 0 };
+    pane.plan = p;
+    const sec = section(p.error ? 'Changes' : `Changes (${p.changes.length})`);
+    if (p.error) {
+      const e = document.createElement('div');
+      e.className = 'gsg-err';
+      e.textContent = p.error;
+      sec.appendChild(e);
+    } else if (!o.chars && !o.weapons) {
+      const e = document.createElement('div');
+      e.className = 'gsg-empty';
+      e.textContent = 'Characters and Weapons are both set to “Don’t change”.';
+      sec.appendChild(e);
+    } else if (!p.changes.length) {
+      const e = document.createElement('div');
+      e.className = 'gsg-empty';
+      e.textContent = 'Nothing to change: every entry in scope already has these goals.';
+      sec.appendChild(e);
+    } else {
+      const list = document.createElement('div');
+      list.className = 'gsg-list';
+      const grid = document.createElement('div');
+      grid.className = 'gsg-grid';
+      for (const c of p.changes) {
+        const add = (cl, text) => { const s = document.createElement('span'); s.className = cl; s.textContent = text; grid.appendChild(s); return s; };
+        add('n', c.name).title = c.name;
+        add('k', c.isWeapon ? 'weapon' : 'char');
+        add('o', fmtGoal(c.before, c.isWeapon));
+        const w = add('w', '');
+        w.innerHTML = `<i>→ </i>${fmtGoal(c.after, c.isWeapon)}${c.atCurrent ? ' <small>(current)</small>' : ''}`;
+      }
+      list.appendChild(grid);
+      sec.appendChild(list);
+      pane.listEl = list;
+    }
+    const notes = [];
+    if (p.unchanged) notes.push(`${p.unchanged} already set`);
+    if (p.paused) notes.push(`${p.paused} paused (skipped)`);
+    if (p.unreadable) notes.push(`${p.unreadable} unreadable (skipped)`);
+    notes.push('Undo from ⚙ More');
+    const n = document.createElement('div');
+    n.className = 'gsg-note';
+    n.textContent = notes.join(' · ');
+    sec.appendChild(n);
+    if (pane.error) {
+      const e = document.createElement('div');
+      e.className = 'gsg-err';
+      e.textContent = pane.error;
+      sec.appendChild(e);
+    }
+    content.appendChild(sec);
+    content.scrollTop = keepScroll;
+    if (pane.listEl) pane.listEl.scrollTop = listScroll;
+    pane.ok.disabled = !!p.error || !p.changes.length;
+  }
+
+  function fitPane() {
+    if (!pane) return;
+    const reserve = pane.reserve = Math.max(pane.reserve || 0, bottomReserve());
+    pane.modal.style.top = `calc(50% - ${reserve / 2}px)`;
+    pane.modal.style.maxHeight = `calc(100% - ${reserve + 16}px)`;
+  }
+  function onPaneKey(e) { if (pane && e.key === 'Escape') { e.stopImmediatePropagation(); closePane(); } }
+
+  function openPane() {
+    if (pane) return;
+    const root = document.createElement('div');
+    root.className = 'gcm-root';
+    root.setAttribute('data-gsg-pane', '1');
+    const win = document.createElement('div');
+    win.className = cls('gcm-win', 'Window_window');
+    const modal = document.createElement('div');
+    modal.className = cls('gcm-modal gsg-modal', 'Window_modal');
+    const title = document.createElement('div');
+    title.className = 'gsg-title';
+    title.textContent = '🎯 Set Goals';
+    const content = document.createElement('div');
+    content.className = 'gsg-content';
+    const foot = document.createElement('div');
+    foot.className = cls('gsg-foot', 'Edit_buttonWrapper');
+    const cancel = colorButton('rgb(252, 68, 69)', '/images/general/cross.png', 'Cancel (Esc)', closePane);
+    const ok = colorButton('rgb(20, 167, 108)', '/images/general/confirm.png', 'Apply these goals', () => {
+      if (!pane || ok.disabled) return;
+      const err = apply(pane.state, pane.plan);
+      if (err) { pane.error = err; renderPane(); return; }
+      const n = pane.plan.changes.length;
+      closePane();
+      toast(`Goals changed on ${n} entr${n === 1 ? 'y' : 'ies'}. Undo from ⚙ More → Undo goal change.`);
+    });
+    foot.appendChild(cancel);
+    foot.appendChild(ok);
+    modal.appendChild(title);
+    modal.appendChild(content);
+    modal.appendChild(foot);
+    win.appendChild(modal);
+    root.appendChild(win);
+    win.addEventListener('mousedown', (e) => { if (e.target === win) closePane(); });
+    document.body.appendChild(root);
+    window.addEventListener('keydown', onPaneKey, true);
+    pane = { root, modal, content, ok, state: loadPaneState(), error: null };
+    fitPane();
+    window.addEventListener('resize', fitPane);
+    pane.fitTimer = setInterval(fitPane, 500); // ad bars can appear or grow while open
+    renderPane();
+  }
+
+  function closePane() {
+    if (!pane) return;
+    clearInterval(pane.fitTimer);
+    window.removeEventListener('resize', fitPane);
+    window.removeEventListener('keydown', onPaneKey, true);
+    document.querySelectorAll('.gsg-lvback, .gsg-lvpick').forEach(e => e.remove());
+    pane.root.remove();
+    pane = null;
+  }
+
+  // ============================================================
+  // Integration: Section Organizer puts the button on its second row and
+  // Undo in its ⚙ More menu when it finds this object.
   // ============================================================
   window.__gcGoals = tag({
-    version: '1.0.0',
-    showMax: !!S.goalsMax,
-    showNext: !!S.goalsNext,
-    max: () => run('max'),
-    next: () => run('next'),
+    version: '2.0.0',
+    showPane: !!S.goalsPane,
+    open: openPane,
     undo,
     canUndo: () => !!savedUndo(),
-    preview: (kind) => {           // for debugging in the console
-      const p = plan(kind === 'max' ? 'max' : 'next');
+    preview: (o) => {              // for debugging in the console
+      const p = plan(Object.assign(loadPaneState(), o || {}));
       return p.error ? p.error : p.changes.map(c =>
         `${c.name}: ${fmtGoal(c.before, c.isWeapon)} -> ${fmtGoal(c.after, c.isWeapon)}`);
     }
@@ -5582,7 +5987,7 @@
 
   // Goal Presets script (separate file): Max Goals / Next Goals buttons.
   function goalsAvailable() {
-    return !!(window.__gcGoals && typeof window.__gcGoals.max === 'function');
+    return !!(window.__gcGoals && typeof window.__gcGoals.open === 'function');
   }
 
   function rowActions() {
@@ -5597,8 +6002,7 @@
       a.push({ key: 'expand',   label: '⊞ Expand',   glyph: '⊞', title: 'Expand all sections',   run: () => setAllCollapsed(false) });
     }
     if (goalsAvailable()) {
-      if (window.__gcGoals.showMax) a.push({ key: 'maxgoals',  label: '⤒ Max Goals',  glyph: '⤒', title: 'Set active characters/weapons to Lv 90, talents 9/9/9', run: () => window.__gcGoals.max() });
-      if (window.__gcGoals.showNext) a.push({ key: 'nextgoals', label: '⇡ Next Goals', glyph: '⇡', title: 'Set active characters/weapons to the next ascension star, talents +1', run: () => window.__gcGoals.next() });
+      if (window.__gcGoals.showPane) a.push({ key: 'setgoals', label: '🎯 Set Goals', glyph: '🎯', title: 'Set goals on active characters/weapons', run: () => window.__gcGoals.open() });
     }
     if (rosterAvailable() && window.__gcRoster.showButton !== false) a.push({ key: 'roster', label: '▤ Roster', glyph: '▤', title: 'Roster tables', run: openRoster });
     if (window.__gcMaterials && window.__gcMaterials.showButton) a.push({ key: 'materials', label: '❖ Materials', glyph: '❖', title: 'Materials (Alt+M)', run: () => window.__gcMaterials.toggle() });
@@ -6447,6 +6851,17 @@
   // Expose a tiny debug handle
   window.__gcSections = tag({
     state: () => state,
+    // { selectionIndex: sectionId } for every card on the page in a section.
+    membership: () => {
+      if (!findSelectionHub()) return null;
+      const out = {};
+      for (const it of identifyItems()) {
+        const idx = cardSelectionIndex(it.wrapper);
+        const sid = state.assignments[it.key];
+        if (idx !== null && sid) out[idx] = sid;
+      }
+      return out;
+    },
     profiles: () => allProfiles,
     profile: () => currentProfileKey,
     reset: () => {
@@ -6466,7 +6881,7 @@
   const run = (name, fn) => {
     try { fn(ON); } catch (e) { console.error(`[gc-toolkit] ${name} failed to start`, e); }
   };
-  if (ON.goalsMax || ON.goalsNext) run('Goal Presets', moduleGoals);
+  if (ON.goalsPane) run('Goal Presets', moduleGoals);
   // The Materials window lives in the roster module (shared dialog/tooltip helpers).
   if (ON.roster || ON.materials) run('Roster / Materials', moduleRoster);
   if (ON.artifacts) run('Artifact Goals', moduleArtifacts);
