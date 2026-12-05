@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.4.0
+// @version      1.5.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
 
   // ============================================================
   // 1. Settings
@@ -91,6 +91,10 @@
       { key: 'matGems', label: 'Gems tab', def: true, parent: 'materials' },
       { key: 'matLocal', label: 'Local specialties tab', def: true, parent: 'materials' },
       { key: 'matBoss', label: 'World bosses tab', def: true, parent: 'materials' },
+      { key: 'matResin', label: 'Resin plan tab', def: true, parent: 'materials',
+        info: 'A 7-day resin plan with a resin counter. Runs follow your priority order and the planner’s World Level, Domain Level and Daily Resin options.' },
+      { key: 'matResinArtifacts', label: 'Artifact domains in the Resin plan', def: false, parent: ['materials', 'matResin'],
+        info: 'Unfinished Artifact Goals share whatever resin is left over each day.' },
       { key: 'matToday', label: 'Today tag on domain materials', def: true, parent: 'materials',
         info: 'Marks talent books and weapon materials whose domain is open today, using the server picked in the site’s Today box.' },
       { key: 'matTips', label: 'Material tooltips', def: true, parent: 'materials', migrate: 'rosterWeeklyTips',
@@ -2135,6 +2139,42 @@
     }
     .gcr-wtotal { flex-wrap: wrap; }
     .gcr-mtabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+    /* --- Resin plan --- */
+    .rp-counter { margin: 12px 14px 0; padding: 10px 12px; border-radius: 6px; background: rgba(30,34,49,0.92);
+      border: 1px solid rgba(255,255,255,0.07); box-shadow: 0 0 4px rgba(0,0,0,0.8);
+      display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: center;
+      font: 600 13px Montserrat, sans-serif; color: #ece5d8; }
+    .rp-res { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; }
+    .rp-icon { width: 26px; height: 26px; background: url("/images/general/resin.png") center / contain no-repeat; }
+    .rp-res input { width: 56px; text-align: center; font: 700 15px Montserrat, sans-serif; border-radius: 4px; border: none;
+      background: #ece5d8; color: #1e1e28; padding: 3px 2px; }
+    .rp-res small { color: rgba(236,229,216,0.55); font-size: 11px; }
+    .rp-max { color: rgba(236,229,216,0.55); }
+    .rp-seg { display: inline-flex; border-radius: 12px; overflow: hidden; border: 1px solid rgba(56,166,194,0.5); }
+    .rp-seg b { padding: 3px 9px; font-size: 12px; font-weight: 600; color: #ccc; cursor: pointer; }
+    .rp-seg b.on { background: #38a6c2; color: #000; }
+    .rp-seg b.off { opacity: 0.35; cursor: not-allowed; }
+    .rp-notice { margin: 8px 14px 0; text-align: center; font: 600 13px Montserrat, sans-serif; color: #ff8a8a; }
+    .rp-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; padding: 12px 14px; }
+    .rp-day .rp-date { font-size: 11px; color: rgba(236,229,216,0.6); font-weight: 600; margin-left: 6px; text-shadow: none; }
+    .rp-day.today { outline: 2px solid rgba(255,215,128,0.55); }
+    .rp-rows { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+    .rp-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+      padding: 4px; border-radius: 5px; background: rgba(0,0,0,0.25); }
+    .rp-row > i { width: 40px; height: 40px; border-radius: 5px; background-size: 34px, cover;
+      background-position: center; background-repeat: no-repeat; }
+    .rp-row > i.rp-art { display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 22px;
+      color: #ffd780; background: rgba(0,0,0,0.35); }
+    .rp-row .t { font: 700 13px Montserrat, sans-serif; color: #ece5d8; }
+    .rp-row .s { font: 600 11px Montserrat, sans-serif; color: rgba(236,229,216,0.55); }
+    .rp-row .r { text-align: right; font: 700 12px Montserrat, sans-serif; color: #ece5d8; }
+    .rp-row .r small { display: block; color: rgba(236,229,216,0.55); font-weight: 600; }
+    .rp-done { margin-left: 6px; color: #8de3a6; }
+    .rp-ticks { display: flex; gap: 4px; justify-content: flex-end; margin-top: 3px; }
+    .rp-ticks button { font: 700 11px Montserrat, sans-serif; padding: 2px 6px; border-radius: 10px; border: none; cursor: pointer;
+      background: rgba(219,207,184,0.6); color: #1e1e28; }
+    .rp-ticks button:hover { background: #ece5d8; }
+    .rp-empty { text-align: center; font: 600 12px Montserrat, sans-serif; color: rgba(236,229,216,0.5); padding: 8px; }
     .gcr-mhead .gcr-close { margin-left: 8px; align-self: flex-start; }
     @media (max-width: 640px) {
       .gcr-mtabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
@@ -3009,9 +3049,8 @@
     hideSiteTip();
     const el = findMaterialClickable(img);
     if (!el) {
-      alert(`"${name}" isn't shown on any card right now, so its inventory dialog can't be opened.\n\n` +
-            'It appears here because spare copies are still convertible, but nothing currently requires it. ' +
-            'Use Manage Inventory to adjust it.');
+      rpNotice = `“${name}” isn’t shown on any card right now, so its item box can’t be opened. Use Manage Inventory to adjust it.`;
+      if (matOverlay) renderMaterials();
       return;
     }
     el.click();
@@ -3076,7 +3115,8 @@
     { key: 'local', label: 'Local specialties', opt: 'matLocal',
       match: m => m.category === 'local' },
     { key: 'boss', label: 'World bosses', opt: 'matBoss',
-      match: m => m.category === 'boss' }
+      match: m => m.category === 'boss' },
+    { key: 'resin', label: 'Resin plan', opt: 'matResin' }
   ];
   const MAT_TAB_KEY = 'gc-materials-tab';
   const RARITY_BG = {
@@ -3340,6 +3380,450 @@
     scroll.appendChild(grid);
   }
 
+  // ============================================================
+  // Resin plan (a tab of the Materials window)
+  // ============================================================
+  // Expected drops per run, copied from Genshin Center's own resin estimate
+  // (the "~N resin" on each card), so the plan agrees with the cards:
+  //  - talent / weapon domains: lowest-tier equivalents per run (a tier is
+  //    worth 3 of the one below), by [domain level][highest tier needed - 2]
+  //  - world bosses: boss materials per 40-resin claim, by world level
+  const RP_TALENT = [[3.18, 3.18, 3.18], [2.55, 5.55, 5.55], [1.8, 7.8, 7.8], [2.2, 8.11, 10.18]];
+  const RP_WEAPON = [[4.84, 4.84, 4.84, 4.84], [2.68, 8.68, 8.68, 8.68], [2.22, 10.56, 12.54, 12.54], [2.21, 9.41, 15.17, 17.06]];
+  const RP_BOSS = [1.57, 1.65, 1.66, 1.87, 2, 2.19, 2.38, 2.55, 2.55, 3];
+  const RP_KEY = 'gc-resin-plan-v1';
+  const RP_CAP = 200;                 // Original Resin cap
+  const RP_REGEN = 8 * 60 * 1000;     // one Original Resin every 8 minutes
+  const RP_CONDENSED_MAX = 5;
+
+  // Date of the current server day (after the 04:00 reset), as YYYY-MM-DD.
+  function serverDayKey(plusDays) {
+    let tz = 0;
+    try { tz = parseInt(localStorage.getItem('tz') || '0', 10) || 0; } catch (e) { /* ignore */ }
+    const off = [-9, -3, 4][tz] ?? -9;
+    return new Date(Date.now() + off * 3600e3 + (plusDays || 0) * 864e5).toISOString().slice(0, 10);
+  }
+
+  function rpLoad() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem(RP_KEY) || '{}') || {}; } catch (e) { s = {}; }
+    const num = (v, d) => (Number.isFinite(+v) && +v >= 0 ? Math.floor(+v) : d);
+    const out = {
+      original: num(s.original, 0), at: Number.isFinite(+s.at) ? +s.at : Date.now(),
+      condensed: Math.min(RP_CONDENSED_MAX, num(s.condensed, 0)),
+      transient: num(s.transient, 0), fragile: num(s.fragile, 0),
+      useFragile: s.useFragile === true, first: s.first === 'condensed' ? 'condensed' : 'original',
+      day: typeof s.day === 'string' ? s.day : '', log: Array.isArray(s.log) ? s.log : []
+    };
+    // Ticks belong to one server day; a new day starts clean.
+    const today = serverDayKey(0);
+    if (out.day !== today) { out.day = today; out.log = []; }
+    rpSettle(out);
+    return out;
+  }
+  function rpSave(s) { try { localStorage.setItem(RP_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ } }
+
+  // Bring Original Resin up to date. It regenerates only while under the cap;
+  // above it (after a refill) it waits until spending takes it back under.
+  function rpSettle(s) {
+    const now = Date.now();
+    if (s.original >= RP_CAP) { s.at = now; return; }
+    const gained = Math.floor((now - s.at) / RP_REGEN);
+    if (gained <= 0) return;
+    if (s.original + gained >= RP_CAP) { s.original = RP_CAP; s.at = now; } else { s.original += gained; s.at += gained * RP_REGEN; }
+  }
+  function rpFullIn(s) {
+    if (s.original >= RP_CAP) return 'full';
+    const ms = (RP_CAP - s.original) * RP_REGEN - (Date.now() - s.at);
+    const h = Math.floor(ms / 3600e3), m = Math.ceil((ms % 3600e3) / 60e3);
+    return `full in ${h ? `${h}h ` : ''}${m}m`;
+  }
+
+  // The planner's own options (world level, domain level, daily resin and
+  // which activities count towards resin).
+  function plannerOptions() {
+    const root = liveRootFiber();
+    if (!root) return null;
+    const stack = [root];
+    let steps = 0;
+    while (stack.length && steps < 400000) {
+      const f = stack.pop();
+      steps++;
+      const p = f.memoizedProps;
+      if (p && p.options && typeof p.setOptions === 'function') return p.options;
+      if (f.sibling) stack.push(f.sibling);
+      if (f.child) stack.push(f.child);
+    }
+    return null;
+  }
+
+  // Everything still to farm, per active card, in priority order.
+  function gatherResinTasks() {
+    const opt = plannerOptions();
+    if (!opt) return { error: 'Could not read the planner’s options (world level, domain level, daily resin).' };
+    const list = document.querySelector('[class*="Farm_itemList"]');
+    if (!list) return { error: 'The planner list isn’t on the page.' };
+    refreshLiveProps();
+    const db = fullMaterialDb();
+    const names = materialNames();
+    const wl = Math.max(0, Math.min(9, +opt.worldLevel || 0));
+    const dl = Math.max(0, Math.min(3, +opt.domainLevel || 0));
+    const cards = [];
+    for (const w of list.querySelectorAll('[class*="ItemPanel_itemWrapper"]')) {
+      const p = findItemProps(w);
+      if (!p || typeof p.index !== 'number') continue;
+      const nameEl = w.querySelector('[class*="ItemPanel_itemName"] p');
+      cards.push({ p, w, name: nameEl ? nameEl.textContent.trim() : (w.innerText || '').split('\n')[0] });
+    }
+    cards.sort((a, b) => a.p.index - b.p.index);
+    const ents = [];
+    for (const { p, w, name } of cards) {
+      if (p.paused || !Array.isArray(p.materials)) continue;
+      const acq = Array.isArray(p.acquiredMaterials) ? p.acquiredMaterials : [];
+      const fams = {};
+      let boss = null;
+      p.materials.forEach((m, i) => {
+        const mat = m && m.material;
+        if (!mat) return;
+        const a = Array.isArray(acq[i]) ? acq[i] : [0, 0];
+        const rem = m.amount - (+a[0] || 0) - (+a[1] || 0);
+        if (!(rem > 0)) return;
+        const full = db[mat.id] || mat;
+        if ((mat.filter === 8 || mat.filter === 5) && opt.resinDomains) {
+          const f = fams[full.family] || (fams[full.family] = { units: 0, max: 0, top: null, m: full, weapon: mat.filter === 5 });
+          f.units += Math.pow(3, mat.stars - 2) * rem;
+          if (mat.stars > f.max) { f.max = mat.stars; f.top = full; }
+        }
+        if (mat.filter === 6 && opt.resinBoss) boss = { m: full, rem };
+      });
+      const tasks = [];
+      for (const f of Object.values(fams)) {
+        const per = (f.weapon ? RP_WEAPON : RP_TALENT)[dl][Math.max(0, f.max - 2)] || 1;
+        tasks.push({
+          key: `d:${p.index}:${f.m.family}`, kind: 'domain', who: name,
+          label: names[f.m.subcategory] || String(f.m.subcategory),
+          sub: f.weapon ? 'Weapon materials' : 'Talent books',
+          where: names[(f.m.source || [])[0]] || '', days: Array.isArray(f.m.days) ? f.m.days : [],
+          img: (f.top || f.m).img, dlgImg: (f.top || f.m).img, dlgName: matLabel(f.top || f.m, names),
+          stars: f.max, left: Math.ceil(f.units / per)
+        });
+      }
+      if (boss) {
+        const src = (names[(boss.m.source || [])[0]] || '').replace(/^(Dropped by )?(Lv\. ?\d+\+ )?/, '');
+        tasks.push({
+          key: `b:${p.index}:${boss.m.id}`, kind: 'boss', who: name, label: src || matLabel(boss.m, names),
+          sub: 'World boss', img: boss.m.img, dlgImg: boss.m.img, dlgName: matLabel(boss.m, names),
+          stars: boss.m.stars || 4, left: Math.ceil(boss.rem / RP_BOSS[wl])
+        });
+      }
+      // Artifact domains (option): unfinished artifact goals share leftover resin.
+      if (S.matResinArtifacts && window.__gcArtifacts && typeof window.__gcArtifacts.activeBuild === 'function') {
+        const key = w.getAttribute('data-gc-art-key');
+        const b = key ? window.__gcArtifacts.activeBuild(key) : null;
+        if (b && b.sets && b.sets.a) {
+          const done = ['flower', 'plume', 'sands', 'goblet', 'circlet'].filter(k => b.done && b.done[k]).length;
+          if (done < 5) {
+            tasks.push({
+              key: `a:${key}`, kind: 'artifact', who: name, artKey: key,
+              label: b.sets.mode === '2+2' ? `${b.sets.a} / ${b.sets.b || '?'}` : b.sets.a,
+              sub: `Artifacts · ${done}/5 done`, img: null, stars: 5, left: Infinity
+            });
+          }
+        }
+      }
+      if (tasks.length) ents.push({ name, tasks });
+    }
+    return { ents, wl, dl, daily: Math.max(0, +opt.dailyResin || 180) };
+  }
+
+  // Seven server days. Strict priority: each day, the top entry's open
+  // domains first, otherwise its world boss; leftover passes down the list.
+  // Artifact domains (if on) take whatever is left at the end of the day.
+  // Condensed Resin only works in domains; world bosses take Original only.
+  function planResin(data, s) {
+    const today = serverWeekday();
+    const pools0 = {
+      o: s.original + 60 * s.transient + (s.useFragile ? 60 * s.fragile : 0),
+      c: s.condensed
+    };
+    const days = [];
+    for (let d = 0; d < 7; d++) {
+      const wd = (today + d) % 7;
+      const pool = d === 0 ? { o: pools0.o, c: pools0.c } : { o: data.daily, c: 0 };
+      const start = { o: pool.o, c: pool.c };
+      const rows = [];
+      const claimDomain = (t, max) => {
+        // Returns { runs, o, c } taken for up to `max` runs.
+        let need = max, o = 0, c = 0;
+        const useC = () => { const k = Math.min(pool.c, Math.floor(need / 3)); c += k; pool.c -= k; need -= 3 * k; };
+        const useO = () => { const k = Math.min(Math.floor(pool.o / 20), need); o += k; pool.o -= 20 * k; need -= k; };
+        if (s.first === 'condensed' && d === 0) { useC(); useO(); } else { useO(); useC(); }
+        if (need > 0 && need < 3 && pool.c > 0) { c += 1; pool.c -= 1; need = 0; } // last 1-2 runs on a Condensed
+        return { runs: max - Math.max(0, need), o, c };
+      };
+      const room = () => pool.o >= 20 || pool.c > 0;
+      for (const e of data.ents) {
+        if (!room()) break;
+        const open = e.tasks.filter(t => t.kind === 'domain' && t.left > 0 && (wd === 0 || t.days.includes(wd)));
+        if (open.length) {
+          for (const t of open) {
+            if (!room()) break;
+            const r = claimDomain(t, t.left);
+            if (r.runs <= 0) continue;
+            t.left -= r.runs;
+            rows.push({ t, runs: r.runs, o: r.o, c: r.c });
+          }
+        } else {
+          for (const t of e.tasks.filter(x => x.kind === 'boss' && x.left > 0)) {
+            const n = Math.min(t.left, Math.floor(pool.o / 40));
+            if (n <= 0) continue;
+            t.left -= n; pool.o -= 40 * n;
+            rows.push({ t, runs: n, o: n * 2, c: 0 });
+          }
+        }
+      }
+      // Artifacts: leftover, top priority first.
+      for (const e of data.ents) {
+        if (!room()) break;
+        for (const t of e.tasks.filter(x => x.kind === 'artifact')) {
+          if (!room()) break;
+          const r = claimDomain(t, Math.floor(pool.o / 20) + pool.c * 3);
+          if (r.runs > 0) rows.push({ t, runs: r.runs, o: r.o, c: r.c });
+        }
+      }
+      days.push({ d, wd, rows, start, usedO: start.o - pool.o, usedC: start.c - pool.c });
+    }
+    return days;
+  }
+
+  let rpNotice = null;
+  function rpSpend(task, how) {
+    const s = rpLoad();
+    let claims = 1, pool = 'o', amount = 20;
+    if (how === 'o40') { claims = 2; amount = 40; }
+    if (how === 'c') { claims = 3; pool = 'c'; amount = 1; }
+    if (task.kind === 'boss') { claims = 1; pool = 'o'; amount = 40; }
+    if (pool === 'c') {
+      if (s.condensed < 1) { rpNotice = 'No Condensed Resin left.'; renderMaterials(); return; }
+      s.condensed -= 1;
+    } else {
+      const wasFull = s.original >= RP_CAP;
+      while (s.original < amount && s.transient > 0) { s.transient -= 1; s.original += 60; }
+      while (s.original < amount && s.useFragile && s.fragile > 0) { s.fragile -= 1; s.original += 60; }
+      if (s.original < amount) { rpNotice = `Not enough resin: this needs ${amount}.`; rpSave(s); renderMaterials(); return; }
+      s.original -= amount;
+      if (wasFull && s.original < RP_CAP) s.at = Date.now();
+    }
+    s.log.push({ task: task.key, pool, amount, claims });
+    rpSave(s);
+    rpNotice = null;
+    renderMaterials();
+    // Open the item box so the drops can be added straight away.
+    if (task.kind === 'artifact') {
+      if (window.__gcArtifacts && typeof window.__gcArtifacts.open === 'function') window.__gcArtifacts.open(task.artKey);
+    } else {
+      openMaterialDialog(task.dlgImg, task.dlgName);
+    }
+  }
+  function rpUndo(task) {
+    const s = rpLoad();
+    for (let i = s.log.length - 1; i >= 0; i--) {
+      const e = s.log[i];
+      if (e.task !== task.key) continue;
+      if (e.pool === 'c') s.condensed = Math.min(RP_CONDENSED_MAX, s.condensed + 1);
+      else s.original += e.amount;
+      s.log.splice(i, 1);
+      break;
+    }
+    rpSave(s);
+    renderMaterials();
+  }
+
+  function renderResinPlan(modal) {
+    const scroll = document.createElement('div');
+    scroll.className = 'gcr-scroll';
+    modal.appendChild(scroll);
+    const s = rpLoad();
+    rpSave(s);
+
+    // ---- counter ----
+    const bar = document.createElement('div');
+    bar.className = 'rp-counter';
+    const field = (label, key, max, extra) => {
+      const w = document.createElement('span');
+      w.className = 'rp-res';
+      if (key === 'original') {
+        const i = document.createElement('i');
+        i.className = 'rp-icon';
+        w.appendChild(i);
+      }
+      w.appendChild(document.createTextNode(label));
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.min = '0';
+      if (max) inp.max = String(max);
+      inp.value = String(s[key]);
+      inp.setAttribute('data-rp', key);
+      inp.addEventListener('focus', () => inp.select());
+      inp.addEventListener('keyup', (e) => { if (e.key === 'Enter') inp.blur(); });
+      inp.addEventListener('change', () => {
+        const t = rpLoad();
+        let v = Math.max(0, Math.floor(+inp.value || 0));
+        if (key === 'condensed') v = Math.min(RP_CONDENSED_MAX, v);
+        t[key] = v;
+        if (key === 'original') t.at = Date.now();
+        rpSave(t);
+        renderMaterials();
+      });
+      w.appendChild(inp);
+      if (max) { const m = document.createElement('span'); m.className = 'rp-max'; m.textContent = `/ ${max}`; w.appendChild(m); }
+      if (extra) w.appendChild(extra);
+      return w;
+    };
+    const fullIn = document.createElement('small');
+    fullIn.className = 'rp-full';
+    fullIn.textContent = `+1 every 8 min · ${rpFullIn(s)}`;
+    bar.appendChild(field('Original', 'original', RP_CAP, fullIn));
+    bar.appendChild(field('Condensed', 'condensed', RP_CONDENSED_MAX));
+    bar.appendChild(field('Transient', 'transient'));
+    const seg = (choices, value, onPick, disabledTitle) => {
+      const g = document.createElement('span');
+      g.className = 'rp-seg';
+      for (const [v, text, off] of choices) {
+        const b = document.createElement('b');
+        b.textContent = text;
+        if (v === value) b.className = 'on';
+        if (off) { b.classList.add('off'); b.title = disabledTitle || ''; } else b.addEventListener('click', () => onPick(v));
+        g.appendChild(b);
+      }
+      return g;
+    };
+    const setOpt = (k, v) => { const t = rpLoad(); t[k] = v; rpSave(t); renderMaterials(); };
+    bar.appendChild(field('Fragile', 'fragile', null,
+      seg([[true, 'Use'], [false, 'Keep']], s.useFragile, (v) => setOpt('useFragile', v))));
+    const first = document.createElement('span');
+    first.className = 'rp-res';
+    first.appendChild(document.createTextNode('Spend first'));
+    first.appendChild(seg([['original', 'Original'], ['condensed', 'Condensed']], s.first, (v) => setOpt('first', v)));
+    bar.appendChild(first);
+    const order = document.createElement('span');
+    order.className = 'rp-res';
+    order.appendChild(document.createTextNode('Order'));
+    order.appendChild(seg([['priority', 'Priority'], ['spread', 'Spread', true]], 'priority', () => {},
+      'Coming later: share each day’s resin across entries'));
+    bar.appendChild(order);
+    scroll.appendChild(bar);
+    if (rpNotice) {
+      const n = document.createElement('div');
+      n.className = 'rp-notice';
+      n.textContent = rpNotice;
+      scroll.appendChild(n);
+    }
+
+    // ---- plan ----
+    const data = gatherResinTasks();
+    if (data.error) return emptyNote(scroll, data.error);
+    const days = planResin(data, s);
+    // Ticks done today, per task (claims and how many ticks).
+    const done = {};
+    for (const e of s.log) {
+      const x = done[e.task] || (done[e.task] = { claims: 0, ticks: 0 });
+      x.claims += e.claims; x.ticks++;
+    }
+    const allTasks = new Map();
+    for (const e of data.ents) for (const t of e.tasks) allTasks.set(t.key, t);
+
+    const grid = document.createElement('div');
+    grid.className = 'rp-days';
+    for (const day of days) {
+      const card = document.createElement('div');
+      card.className = 'gcr-wboss rp-day' + (day.d === 0 ? ' today' : '');
+      const date = new Date(serverDayKey(day.d) + 'T12:00:00Z');
+      const used = day.usedO + day.usedC * 60;
+      const budget = day.start.o + day.start.c * 60;
+      card.innerHTML = `<div class="gcr-whead"><span class="gcr-wname">${DAY_NAMES[day.wd]}${day.d === 0 ? ' · Today' : ''}` +
+        `<span class="rp-date">${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span></span>` +
+        `<span class="gcr-wpill ${budget - used < 20 ? 'ok' : 'short'}">${used} / ${budget}</span></div>`;
+      const rowsEl = document.createElement('div');
+      rowsEl.className = 'rp-rows';
+      const rows = day.rows.slice();
+      // Today: also list tasks ticked today that have nothing more planned.
+      if (day.d === 0) {
+        for (const k of Object.keys(done)) {
+          if (rows.some(r => r.t.key === k)) continue;
+          const t = allTasks.get(k);
+          if (t) rows.push({ t, runs: 0, o: 0, c: 0 });
+        }
+      }
+      for (const r of rows) rowsEl.appendChild(resinRow(r, day.d === 0 ? done[r.t.key] : null, day.d === 0));
+      if (!rows.length) rowsEl.innerHTML = '<div class="rp-empty">Nothing to farm</div>';
+      card.appendChild(rowsEl);
+      grid.appendChild(card);
+    }
+    scroll.appendChild(grid);
+    if (!data.ents.length) emptyNote(scroll, 'Nothing left to farm with resin for your active entries (with your “Average Estimated Resin” choices).');
+  }
+
+  function resinRow(r, doneToday, isToday) {
+    const t = r.t;
+    const row = document.createElement('div');
+    row.className = 'rp-row';
+    const ic = document.createElement('i');
+    if (t.img) {
+      ic.style.backgroundImage = `url('/images/mats/${t.img}.png'), linear-gradient(160deg, ${RARITY_BG[t.stars] || RARITY_BG[4]})`;
+    } else {
+      ic.className = 'rp-art';
+      ic.textContent = '✿';
+    }
+    row.appendChild(ic);
+    const mid = document.createElement('div');
+    const title = t.kind === 'domain' ? `${t.label}${t.where ? ` · ${t.where}` : ''}` : t.label;
+    const sub = `${t.sub} · ${t.who}` + (t.kind === 'domain' && t.days.length
+      ? ` · ${t.days.filter(d => d !== 0).map(d => DAY_NAMES[d]).join('/')}` : '');
+    mid.innerHTML = `<div class="t">${escapeHtml(title)}</div><div class="s">${escapeHtml(sub)}</div>`;
+    row.appendChild(mid);
+    const right = document.createElement('div');
+    right.className = 'r';
+    const cost = t.kind === 'boss' ? `${r.runs * 40} resin`
+      : [r.c ? `${r.c} Condensed` : '', r.o ? `${r.o * 20} resin` : ''].filter(Boolean).join(' + ');
+    const doneTxt = doneToday ? `<span class="rp-done">✓ ${doneToday.claims} done</span>` : '';
+    right.innerHTML = `${r.runs ? `×${r.runs}` : ''}${doneTxt}<small>${escapeHtml(cost)}</small>`;
+    if (isToday) {
+      const ticks = document.createElement('div');
+      ticks.className = 'rp-ticks';
+      const btn = (text, title, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        b.title = title;
+        b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+        ticks.appendChild(b);
+      };
+      if (t.kind === 'boss') {
+        btn('✓', 'Claim with 40 Original Resin', () => rpSpend(t, 'o40'));
+      } else {
+        btn('✓×1', '20 Original Resin', () => rpSpend(t, 'o20'));
+        btn('✓×2', '40 Original Resin (double rewards)', () => rpSpend(t, 'o40'));
+        btn('✓×3', '1 Condensed Resin (triple rewards)', () => rpSpend(t, 'c'));
+      }
+      if (doneToday) btn('↶', 'Undo the last tick and refund it', () => rpUndo(t));
+      right.appendChild(ticks);
+    }
+    row.appendChild(right);
+    return row;
+  }
+
+  // Keep the Original count and "full in" ticking while the tab is open.
+  setInterval(() => {
+    if (!matOverlay || matTab !== 'resin') return;
+    const inp = matOverlay.querySelector('input[data-rp="original"]');
+    if (!inp || document.activeElement === inp) return;
+    const s = rpLoad();
+    if (String(s.original) !== inp.value) { rpSave(s); inp.value = String(s.original); }
+    const f = matOverlay.querySelector('.rp-full');
+    if (f) f.textContent = `+1 every 8 min · ${rpFullIn(s)}`;
+  }, 30000);
+
   function renderMaterials() {
     if (!matOverlay) return;
     hideSiteTip();
@@ -3376,22 +3860,28 @@
     const on = strip.querySelector('.gcr-tab.on');
     if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
-    const filters = document.createElement('div');
-    filters.className = 'gcr-filters';
-    const only = document.createElement('button');
-    only.className = 'gcr-chip' + (matShortfallsOnly ? ' on' : '');
-    only.textContent = 'Only shortfalls';
-    only.addEventListener('click', () => { matShortfallsOnly = !matShortfallsOnly; renderMaterials(); });
-    filters.appendChild(filterRow('SHOW', [only]));
-    modal.appendChild(filters);
+    if (tab.key !== 'resin') {
+      const filters = document.createElement('div');
+      filters.className = 'gcr-filters';
+      const only = document.createElement('button');
+      only.className = 'gcr-chip' + (matShortfallsOnly ? ' on' : '');
+      only.textContent = 'Only shortfalls';
+      only.addEventListener('click', () => { matShortfallsOnly = !matShortfallsOnly; renderMaterials(); });
+      filters.appendChild(filterRow('SHOW', [only]));
+      modal.appendChild(filters);
+    }
 
-    if (tab.key === 'weekly') renderWeekly(modal); else renderMaterialTab(modal, tab);
+    if (tab.key === 'weekly') renderWeekly(modal);
+    else if (tab.key === 'resin') renderResinPlan(modal);
+    else renderMaterialTab(modal, tab);
 
     const foot = document.createElement('div');
     foot.className = 'gcr-foot';
     const note = document.createElement('span');
     note.innerHTML = tab.key === 'weekly'
       ? 'Net is per boss — Dream Solvent converts between that boss’s materials.'
+      : tab.key === 'resin'
+        ? 'Runs use the planner’s World Level, Domain Level, Daily Resin and “Average Estimated Resin” options. A tick spends the resin and opens the item box so you can add the drops.'
       : tab.tiered
         ? 'Counts match your cards: (inventory + crafted) / needed. <i class="gcr-alch"></i> = crafted from the tier below.'
         : 'Counts match your cards: inventory / needed.';
