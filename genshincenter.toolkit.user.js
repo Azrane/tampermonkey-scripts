@@ -2532,6 +2532,7 @@
        Roster window, redesigned (Toolkit 1.7)
        ============================================================ */
     .gcr-native .gcr-roster2 { position: relative; }
+    .gcr-native .gcr-roster2.gcr-fopen { min-height: min(600px, var(--gcr-maxh, 88vh)); }
     .gcr-native .gcr-tool { flex-wrap: wrap; align-items: center; gap: 8px; }
     .gcr-native .gcr-searchwrap { flex: 1 1 160px; min-width: 0; max-width: 320px; position: relative; margin-left: 6px; }
     .gcr-native .gcr-searchwrap::before { content: '⌕'; position: absolute; left: 10px; top: 50%; transform: translateY(-52%);
@@ -2565,7 +2566,7 @@
       align-items: center; justify-content: center; font-size: 9px; line-height: 1; background: rgba(0,0,0,0.35); color: #ece5d8; cursor: pointer; }
     .gcr-native .gcr-clearall { background: none; border: none; color: #ffd780; text-decoration: underline; font: 600 12px Montserrat, sans-serif; cursor: pointer; }
     .gcr-native .gcr-fpanel { position: absolute; top: 50px; right: 12px; z-index: 5; width: min(440px, calc(100% - 24px));
-      max-height: calc(100% - 64px); overflow: auto; background: #282d41; border-radius: 8px; padding: 12px 14px;
+      max-height: calc(100% - 64px); overflow-y: auto; overflow-x: hidden; background: #282d41; border-radius: 8px; padding: 12px 14px;
       box-shadow: 0 8px 24px rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.1); }
     .gcr-native .gcr-fpanel h4 { margin: 10px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: #ffd780; }
     .gcr-native .gcr-fpanel h4:first-child { margin-top: 0; }
@@ -4396,6 +4397,7 @@
     const caret = searchFocused ? document.activeElement.selectionStart : null;
     modal.innerHTML = '';
     modal.classList.add('gcr-roster2');
+    modal.classList.toggle('gcr-fopen', filtersOpen); // room for the Filters panel
 
     const v = view[activeTab];
     if (typeof v.q !== 'string') v.q = '';
