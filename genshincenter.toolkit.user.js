@@ -2004,7 +2004,8 @@
             },
             days: Array.isArray(props.domainDays) ? props.domainDays.slice() : [],
             mats: matProgress(props),
-            matGroups: matGroupsOf((props.item || {}).mats),
+            // Ascension materials plus talent materials (books, weekly boss, crown)
+            matGroups: matGroupsOf([...((props.item || {}).mats || []), ...((props.item || {}).talent || [])]),
             paused: isPausedDom(w), // DOM, not props: fiber props can be a commit stale
             wrapper: w
           };
@@ -2580,7 +2581,7 @@
     .gcr-native .gcr-opt.icon.on { background: #38a6c2; }
     .gcr-native .gcr-inpanel { margin: 0; }
     .gcr-native .gcr-inpanel .gcr-flabel { display: none; }
-    .gcr-native .gcr-inpanel .gcr-matsearch-wrap, .gcr-native .gcr-inpanel .gcr-matsearch { width: 100%; }
+    .gcr-native .gcr-inpanel .gcr-matsearch-wrap, .gcr-native .gcr-inpanel .gcr-matsearch { width: 100%; box-sizing: border-box; }
     .gcr-native .gcr-ffoot { display: flex; justify-content: space-between; margin-top: 12px; }
     .gcr-native .gcr-ffoot button { background: none; border: none; color: #ffd780; font: 700 12px Montserrat, sans-serif; cursor: pointer; text-decoration: underline; }
     .gcr-native .gcr-t2 { font-size: 13px; }
