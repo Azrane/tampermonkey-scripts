@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.7.0
+// @version      1.7.1
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.7.0';
+  const VERSION = '1.7.1';
 
   // ============================================================
   // 1. Settings
@@ -90,10 +90,9 @@
       { key: 'matEnemy', label: 'Enemy drops tab', def: true, parent: 'materials' },
       { key: 'matGems', label: 'Gems tab', def: true, parent: 'materials' },
       { key: 'matLocal', label: 'Local specialties tab', def: true, parent: 'materials' },
-      { key: 'matBoss', label: 'World bosses tab', def: true, parent: 'materials' },
-      { key: 'matResin', label: 'Resin plan tab', def: true, parent: 'materials',
+      { key: 'matResin', label: 'Resin Plan tab', def: true, parent: 'materials',
         info: 'A 7-day resin plan with a resin counter. Runs follow your priority order and the planner’s World Level, Domain Level and Daily Resin options.' },
-      { key: 'matResinArtifacts', label: 'Artifact domains in the Resin plan', def: false, parent: ['materials', 'matResin'],
+      { key: 'matResinArtifacts', label: 'Artifact domains in the Resin Plan', def: false, parent: ['materials', 'matResin'],
         info: 'Unfinished Artifact Goals share whatever resin is left over each day.' },
       { key: 'matToday', label: 'Today tag on domain materials', def: true, parent: 'materials',
         info: 'Marks talent books and weapon materials whose domain is open today, using the server picked in the site’s Today box.' },
@@ -339,9 +338,9 @@
         rows: ['rosterHotkey', 'rosterDefaultTab', 'rosterActiveOnly', 'rosterRowActions', 'rosterMatFilter', 'rosterPanelView'] }
     ]},
     { id: 'materials', icon: '❖', title: 'Materials', features: [
-      { key: 'materials', title: 'Materials window', desc: 'Every material family your active entries need, plus the 7-day Resin plan.',
+      { key: 'materials', title: 'Materials window', desc: 'Every material family your active entries need, plus the 7-day Resin Plan.',
         rows: ['materialsHotkey'],
-        chips: { head: 'Tabs', keys: ['matWeekly', 'matTalent', 'matWeapon', 'matEnemy', 'matGems', 'matLocal', 'matBoss', 'matResin'] },
+        chips: { head: 'Tabs', keys: ['matWeekly', 'matTalent', 'matWeapon', 'matEnemy', 'matGems', 'matLocal', 'matResin'] },
         rowsAfter: ['matToday', 'matTips', 'matResinArtifacts'] }
     ]},
     { id: 'goals', icon: '🎯', title: 'Goals & artifacts', features: [
@@ -355,7 +354,7 @@
     rowAddSection: '＋ Section', rowPauseAll: '⏸ Pause / ▶ Resume all', rowCollapse: '⊟ Collapse / ⊞ Expand',
     goalsPane: '🎯 Set Goals', rowRoster: '▤ Roster', rowMaterials: '❖ Materials',
     matWeekly: 'Weekly bosses', matTalent: 'Talent books', matWeapon: 'Weapon materials', matEnemy: 'Enemy drops',
-    matGems: 'Gems', matLocal: 'Local specialties', matBoss: 'World bosses', matResin: 'Resin plan'
+    matGems: 'Gems', matLocal: 'Local specialties', matResin: 'Resin Plan'
   };
   const OPT = Object.fromEntries(ALL_OPTIONS.map(o => [o.key, o]));
   const PANEL_PAGE_KEY = 'gc-toolkit-options-page';
@@ -1917,6 +1916,7 @@
     const bossSources = new Set();
     for (const id of Object.keys(gross)) {
       const mat = db[id];
+      if (+id >= 99980) continue; // placeholder for an unreleased character
       if (mat && mat.category === 'weekly' && Array.isArray(mat.source) && mat.source.length) {
         bossSources.add(String(mat.source[0]));
       }
@@ -1930,7 +1930,7 @@
       const rows = [];
       for (const id of Object.keys(db)) {
         const mat = db[id];
-        if (!mat || mat.category !== 'weekly') continue;
+        if (!mat || mat.category !== 'weekly' || +id >= 99980) continue;
         if (!Array.isArray(mat.source) || String(mat.source[0]) !== src) continue;
         const have = scan.inventory[id] || 0;
         const need = gross[id] || 0;
@@ -2353,7 +2353,7 @@
     }
     .gcr-wtotal { flex-wrap: wrap; }
     .gcr-mtabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
-    /* --- Resin plan --- */
+    /* --- Resin Plan --- */
     .rp-counter { margin: 12px 14px 0; padding: 10px 12px; border-radius: 6px; background: rgba(30,34,49,0.92);
       border: 1px solid rgba(255,255,255,0.07); box-shadow: 0 0 4px rgba(0,0,0,0.8);
       display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: center;
@@ -3432,11 +3432,12 @@
       match: m => m.category === 'gem' },
     { key: 'local', label: 'Local specialties', opt: 'matLocal',
       match: m => m.category === 'local' },
-    { key: 'boss', label: 'World bosses', opt: 'matBoss',
-      match: m => m.category === 'boss' },
-    { key: 'resin', label: 'Resin plan', opt: 'matResin' }
+    { key: 'resin', label: 'Resin Plan', opt: 'matResin' }
   ];
   const MAT_TAB_KEY = 'gc-materials-tab';
+  // The site's placeholders for unreleased characters ("Unknown Common
+  // Material", "Unknown Teachings", ...) all have ids from 99980 up.
+  const isUnknownMat = (id) => +id >= 99980;
   const RARITY_BG = {
     1: 'rgba(79,88,100,0.565) 0%, rgba(95,102,115,0.565) 39%, rgba(135,147,156,0.565) 100%',
     2: 'rgba(72,87,92,0.565) 0%, rgba(72,107,103,0.565) 39%, rgba(98,152,113,0.565) 100%',
@@ -3500,19 +3501,19 @@
       const mm = s.match(/\(([^)]+)\)\s*$/);
       return mm ? mm[1] : (s || 'Other');
     };
-    const keyOf = m => tab.key === 'local' ? 'r:' + regionOf(m) : tab.key === 'boss' ? 'boss' : 'f:' + m.family;
+    const keyOf = m => tab.key === 'local' ? 'r:' + regionOf(m) : 'f:' + m.family;
 
     const keys = new Set();
     for (const id of Object.keys(alloc.mats)) {
       const m = db[id];
-      if (m && tab.match(m) && alloc.mats[id].need > 0) keys.add(keyOf(m));
+      if (m && !isUnknownMat(id) && tab.match(m) && alloc.mats[id].need > 0) keys.add(keyOf(m));
     }
     const today = serverWeekday();
     const groups = [];
     for (const k of keys) {
       const ids = Object.keys(db).filter(id => {
         const m = db[id];
-        if (!m || !tab.match(m) || keyOf(m) !== k) return false;
+        if (!m || isUnknownMat(id) || !tab.match(m) || keyOf(m) !== k) return false;
         // Tiered families show every tier; the rest only what's needed.
         return tab.tiered || (alloc.mats[id] && alloc.mats[id].need > 0);
       });
@@ -3558,7 +3559,7 @@
         for (const r of rows) { r.shown = r.inv; r.short = Math.max(0, Math.round(r.need - r.inv)); }
         g.covered = rows.filter(r => !r.short).length;
         g.ok = g.covered === rows.length;
-        g.label = tab.key === 'boss' ? 'World bosses' : k.slice(2);
+        g.label = k.slice(2);
       }
       g.order = rows[0].m.family || 0;
       groups.push(g);
@@ -3699,7 +3700,7 @@
   }
 
   // ============================================================
-  // Resin plan (a tab of the Materials window)
+  // Resin Plan (a tab of the Materials window)
   // ============================================================
   // Expected drops per run, copied from Genshin Center's own resin estimate
   // (the "~N resin" on each card), so the plan agrees with the cards:
@@ -3709,6 +3710,10 @@
   const RP_TALENT = [[3.18, 3.18, 3.18], [2.55, 5.55, 5.55], [1.8, 7.8, 7.8], [2.2, 8.11, 10.18]];
   const RP_WEAPON = [[4.84, 4.84, 4.84, 4.84], [2.68, 8.68, 8.68, 8.68], [2.22, 10.56, 12.54, 12.54], [2.21, 9.41, 15.17, 17.06]];
   const RP_BOSS = [1.57, 1.65, 1.66, 1.87, 2, 2.19, 2.38, 2.55, 2.55, 3];
+  //  - ley lines, by world level: character EXP per Blossom of Revelation run,
+  //    Mora per Blossom of Wealth run
+  const RP_LEY_EXP = [25000, 38500, 52500, 67500, 82500, 102500, 122500, 122500, 122500, 122500];
+  const RP_LEY_MORA = [12000, 20000, 28000, 36000, 44000, 52000, 60000, 60000, 60000, 60000];
   const RP_KEY = 'gc-resin-plan-v1';
   const RP_CAP = 200;                 // Original Resin cap
   const RP_REGEN = 8 * 60 * 1000;     // one Original Resin every 8 minutes
@@ -3802,7 +3807,7 @@
       let boss = null;
       p.materials.forEach((m, i) => {
         const mat = m && m.material;
-        if (!mat) return;
+        if (!mat || isUnknownMat(mat.id)) return;
         const a = Array.isArray(acq[i]) ? acq[i] : [0, 0];
         const rem = m.amount - (+a[0] || 0) - (+a[1] || 0);
         if (!(rem > 0)) return;
@@ -3824,6 +3829,23 @@
           where: names[(f.m.source || [])[0]] || '', days: Array.isArray(f.m.days) ? f.m.days : [],
           img: (f.top || f.m).img, dlgImg: (f.top || f.m).img, dlgName: matLabel(f.top || f.m, names),
           stars: f.max, left: Math.ceil(f.units / per)
+        });
+      }
+      // Ley lines, counted the way the site's own resin estimate counts them:
+      // requiredExpAndMora = [EXP, Mora, Mora covered, ..., EXP still needed].
+      const rq = Array.isArray(p.requiredExpAndMora) ? p.requiredExpAndMora : null;
+      if (rq && opt.resinExpBooks && p.type === 0 && +rq[6] > 0) {
+        tasks.push({
+          key: `l:${p.index}:exp`, kind: 'ley', who: name, label: 'Blossom of Revelation', sub: 'Character EXP',
+          img: 'HerosWit', dlgImg: 'HerosWit', dlgName: 'Hero’s Wit', stars: 4,
+          left: Math.ceil(+rq[6] / RP_LEY_EXP[wl])
+        });
+      }
+      if (rq && opt.resinMora && (+rq[1] - (+rq[2] || 0)) > 0) {
+        tasks.push({
+          key: `l:${p.index}:mora`, kind: 'ley', who: name, label: 'Blossom of Wealth', sub: 'Mora',
+          img: 'Mora', dlgImg: 'Mora', dlgName: 'Mora', stars: 3,
+          left: Math.ceil((+rq[1] - (+rq[2] || 0)) / RP_LEY_MORA[wl])
         });
       }
       if (boss) {
@@ -3892,11 +3914,19 @@
             rows.push({ t, runs: r.runs, o: r.o, c: r.c });
           }
         } else {
+          // No domain of theirs open today: world boss, then ley lines.
           for (const t of e.tasks.filter(x => x.kind === 'boss' && x.left > 0)) {
             const n = Math.min(t.left, Math.floor(pool.o / 40));
             if (n <= 0) continue;
             t.left -= n; pool.o -= 40 * n;
             rows.push({ t, runs: n, o: n * 2, c: 0 });
+          }
+          for (const t of e.tasks.filter(x => x.kind === 'ley' && x.left > 0)) {
+            if (!room()) break;
+            const r = claimDomain(t, t.left);
+            if (r.runs <= 0) continue;
+            t.left -= r.runs;
+            rows.push({ t, runs: r.runs, o: r.o, c: r.c });
           }
         }
       }
