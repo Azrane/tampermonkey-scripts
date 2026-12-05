@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.5.0
+// @version      1.6.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.5.0';
+  const VERSION = '1.6.0';
 
   // ============================================================
   // 1. Settings
@@ -182,14 +182,6 @@
     .gcm-win { display: flex; position: fixed; inset: 0; justify-content: center; background-color: rgba(10,10,20,0.96); }
     .gcm-modal { position: fixed; top: 50%; transform: translateY(-50%); display: grid; grid-template-rows: auto 1fr auto;
       max-height: 95%; max-width: 96vw; background-color: #1e2231; border-radius: 5px; overflow: hidden; }
-    .gcm-title { font-size: 30px; color: #ccc; text-align: center; padding: 10px; font-weight: 800; }
-    .gcm-content { display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; padding: 10px;
-      width: min(1176px, 96vw); max-width: 1176px; overflow: auto; /* +20px: room for the scrollbar beside 3 cards */
-      box-shadow: inset 0 89px 11px -90px rgba(0,0,0,0.75), inset 0 -89px 11px -90px rgba(0,0,0,0.75); }
-    .gcm-group { width: 100%; text-align: center; color: #ffd780; font-size: 18px; font-weight: 600; margin: 12px 0 2px; }
-    .gcm-group:first-child { margin-top: 0; }
-    .gcm-section { display: flex; justify-content: center; background-color: #1e1e28; box-shadow: 0 0 4px rgba(0,0,0,0.8);
-      border-radius: 5px; padding: 10px; width: 360px; max-width: 100%; margin: 8px; }
     .gcm-radio { display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 100%; min-width: 100px; height: 100%; transition: opacity 0.2s; }
     .gcm-radio.gcm-off { opacity: 0.4; }
     .gcm-label { font-weight: 600; text-align: center; margin-bottom: 5px; display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -199,16 +191,89 @@
     .gcm-option { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: auto;
       padding: 3px; cursor: pointer; font-weight: 600; font-size: 18px; text-align: center; background: none; border: none; font-family: inherit; }
     .gcm-selected { position: absolute; background-color: #38a6c2; top: 0; width: 100%; height: 100%; border-radius: 4px; z-index: -1; }
-    .gcm-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px; }
-    .gcm-note { font-size: 13px; opacity: 0.7; text-align: center; }
-    .gcm-note.gcm-changed { color: #ffd780; opacity: 1; }
-    .gcm-save { position: relative; height: 44px; width: 200px; border: none; background: none; padding: 0; cursor: pointer; font-family: inherit; }
-    .gcm-save-fallback { background: #ece5d8; color: #1e1e28; border-radius: 40px; font-weight: 700; font-size: 16px; }
     .gcm-warn { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); z-index: 10001; max-width: min(640px, 94vw);
       background: #3a1e22; color: #ffd5d5; border: 1px solid rgba(255,120,120,0.6); border-radius: 6px; padding: 10px 36px 10px 14px;
       font: 600 13px Montserrat, sans-serif; box-shadow: 0 6px 18px rgba(0,0,0,0.5); }
     .gcm-warn button { position: absolute; right: 8px; top: 6px; background: none; border: none; color: #ffd5d5; font-size: 16px; cursor: pointer; }
     h4[data-gcm-link] { margin-top: 6px !important; }
+    /* --- Script Options window --- */
+    .gco-root { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+      background: rgba(10,10,20,0.92); font-family: Montserrat, Helvetica, Arial, sans-serif; color: #ccc; }
+    .gco-root * { box-sizing: border-box; }
+    .gco-root h2, .gco-root h3, .gco-root p { margin: 0; }
+    .gco-win { width: min(860px, 96vw); height: min(640px, calc(100% - 24px)); background: #1e2231; border-radius: 6px;
+      box-shadow: 0 0 12px rgba(0,0,0,0.8); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+    .gco-head { display: flex; align-items: baseline; gap: 10px; padding: 12px 18px; border-bottom: 1px solid rgba(255,255,255,0.07);
+      background: linear-gradient(160deg, rgba(40,44,62,0.95) 0%, rgba(120,90,60,0.45) 100%); }
+    .gco-head h2 { font-size: 22px; font-weight: 800; color: #ece5d8; }
+    .gco-head small { font-size: 12px; color: rgba(236,229,216,0.5); }
+    .gco-x { margin-left: auto; background: none; border: none; font-size: 20px; color: rgba(236,229,216,0.6); cursor: pointer; }
+    .gco-x:hover { color: #ece5d8; }
+    .gco-body { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
+    .gco-nav { border-right: 1px solid rgba(255,255,255,0.07); padding: 10px 8px; display: flex; flex-direction: column; gap: 3px;
+      background: rgba(0,0,0,0.15); }
+    .gco-nav button { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; border: none; background: none;
+      color: #ccc; font: 600 14px Montserrat, sans-serif; padding: 9px 10px; border-radius: 5px; cursor: pointer; }
+    .gco-nav button:hover { background: rgba(255,255,255,0.05); }
+    .gco-nav button.on { background: rgba(56,166,194,0.18); color: #ece5d8; box-shadow: inset 3px 0 0 #38a6c2; }
+    .gco-nav .ic { width: 20px; text-align: center; }
+    .gco-nav .dot { margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: #8de3a6; flex-shrink: 0; }
+    .gco-nav .dot.off { background: rgba(255,255,255,0.18); }
+    .gco-pane { overflow: auto; padding: 16px 20px; }
+    .gco-feature { background: #1e1e28; border-radius: 6px; box-shadow: 0 0 4px rgba(0,0,0,0.8); margin-bottom: 14px; }
+    .gco-master { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+    .gco-master .txt { flex: 1; min-width: 0; }
+    .gco-master h3 { font-size: 16px; font-weight: 700; color: #ffd780; }
+    .gco-master p, .gco-row .txt p { margin-top: 2px; font-size: 12px; color: rgba(236,229,216,0.55); line-height: 1.35; }
+    .gco-subs { border-top: 1px solid rgba(255,255,255,0.06); padding: 4px 0; }
+    .gco-row { display: flex; align-items: center; gap: 12px; padding: 8px 14px 8px 30px; transition: opacity 0.15s; }
+    .gco-row + .gco-row { border-top: 1px solid rgba(255,255,255,0.04); }
+    .gco-row.nested { padding-left: 52px; }
+    .gco-row .txt { flex: 1; min-width: 0; }
+    .gco-row .txt b { font-size: 14px; font-weight: 600; color: #ddd; }
+    .gco-row.dim, .gco-chip.dim { opacity: 0.38; pointer-events: none; }
+    .gco-sw { flex-shrink: 0; width: 40px; height: 22px; border-radius: 11px; border: none; padding: 0; background: rgba(255,255,255,0.15);
+      position: relative; cursor: pointer; }
+    .gco-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+      background: #ccc; transition: left 0.15s; }
+    .gco-sw.on { background: #38a6c2; }
+    .gco-sw.on::after { left: 21px; background: #fff; }
+    .gco-seg { flex-shrink: 0; display: inline-flex; border: 1px solid rgba(56,166,194,0.5); border-radius: 5px; overflow: hidden; }
+    .gco-seg button { font: 600 12.5px Montserrat, sans-serif; padding: 4px 10px; color: #ccc; background: none; border: none; cursor: pointer; }
+    .gco-seg button.on { background: #38a6c2; color: #000; }
+    .gco-chiphead { padding: 8px 14px 2px 30px; font-size: 12px; font-weight: 700; color: rgba(236,229,216,0.6);
+      text-transform: uppercase; letter-spacing: 0.6px; }
+    .gco-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 14px 10px 30px; }
+    .gco-chip { font: 600 13px Montserrat, sans-serif; padding: 5px 11px; border-radius: 14px; border: 1px solid rgba(56,166,194,0.5);
+      color: #ccc; cursor: pointer; background: none; }
+    .gco-chip.on { background: #38a6c2; color: #000; border-color: #38a6c2; }
+    .gco-chip.na { opacity: 0.35; cursor: not-allowed; border-style: dashed; }
+    .gco-note { padding: 4px 14px 10px 30px; font-size: 12px; color: rgba(236,229,216,0.55); }
+    .gco-foot { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-top: 1px solid rgba(255,255,255,0.07); }
+    .gco-foot .gco-note { margin-left: auto; padding: 0; }
+    .gco-foot .gco-note b { color: #ffd780; }
+    .gco-btn { font: 700 13px Montserrat, sans-serif; padding: 8px 16px; border-radius: 18px; border: none; cursor: pointer; }
+    .gco-btn.ghost { background: none; color: rgba(236,229,216,0.7); }
+    .gco-btn.ghost:hover { color: #ece5d8; }
+    .gco-btn.save { background: #ece5d8; color: #1e1e28; }
+    .gco-btn.save:disabled { opacity: 0.4; cursor: default; }
+    @media (max-width: 640px) {
+      .gco-win { width: calc(100vw - 16px); }
+      .gco-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      .gco-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid rgba(255,255,255,0.07);
+        padding: 6px; scrollbar-width: none; }
+      .gco-nav::-webkit-scrollbar { display: none; }
+      .gco-nav button { width: auto; flex-shrink: 0; padding: 7px 10px; }
+      .gco-nav .dot { margin-left: 2px; }
+      .gco-pane { padding: 12px; }
+      .gco-row { padding-left: 16px; }
+      .gco-row.nested { padding-left: 30px; }
+      .gco-chips, .gco-chiphead, .gco-subs > .gco-note { padding-left: 16px; }
+      .gco-foot { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 8px; padding: 8px 12px; }
+      .gco-foot .gco-note { grid-column: 1 / -1; grid-row: 1; margin: 0; text-align: center; }
+      .gco-foot .gco-reset { padding-left: 0; text-align: left; }
+      .gco-btn { padding: 7px 12px; }
+    }
   `;
   const coreStyle = document.createElement('style');
   coreStyle.textContent = coreCss;
@@ -255,56 +320,188 @@
     return wrap;
   }
 
+  // The window's pages. Each feature card has a master switch (its key) and
+  // the options that belong to it; `chips` groups many on/off options into one
+  // row. Every key here is an option in GROUPS, which stays the single source
+  // for defaults, storage and parent rules.
+  const PANEL_PAGES = [
+    { id: 'planner', icon: '▦', title: 'Planner page', features: [
+      { key: 'sections', title: 'Sections', desc: 'Group your cards into named, coloured sections you can collapse and reorder.',
+        rows: ['orderSync'] },
+      { key: 'row', title: 'Second button row', desc: 'A row of quick buttons under the site’s own buttons.',
+        chips: { head: 'Buttons on the row', keys: ['rowAddSection', 'rowPauseAll', 'rowCollapse', 'goalsPane', 'rowRoster', 'rowMaterials'] },
+        note: 'When the row is off, the Roster and Materials buttons move to the site’s own row.' },
+      { key: null, title: 'Inventory boxes & sidebar', desc: 'Small conveniences in the site’s inventory dialogs and sidebar.',
+        rows: ['wheel', ['wheelHover'], 'panelCollapse', 'ar60'] }
+    ]},
+    { id: 'roster', icon: '▤', title: 'Roster', features: [
+      { key: 'roster', title: 'Roster tables', desc: 'Every character and weapon on the planner in sortable, filterable tables.',
+        rows: ['rosterHotkey', 'rosterDefaultTab', 'rosterActiveOnly', 'rosterRowActions', 'rosterMatFilter', 'rosterPanelView'] }
+    ]},
+    { id: 'materials', icon: '❖', title: 'Materials', features: [
+      { key: 'materials', title: 'Materials window', desc: 'Every material family your active entries need, plus the 7-day Resin plan.',
+        rows: ['materialsHotkey'],
+        chips: { head: 'Tabs', keys: ['matWeekly', 'matTalent', 'matWeapon', 'matEnemy', 'matGems', 'matLocal', 'matBoss', 'matResin'] },
+        rowsAfter: ['matToday', 'matTips', 'matResinArtifacts'] }
+    ]},
+    { id: 'goals', icon: '🎯', title: 'Goals & artifacts', features: [
+      { key: 'goalsPane', title: 'Set Goals', desc: 'Set goals on active characters/weapons or one section: a custom target, the next step, or max. Nothing is set below where it is now.' },
+      { key: 'artifacts', title: 'Artifact Goals', desc: 'Named artifact builds per character (sets, main stats, substats) under each character card.',
+        rows: ['artCardChecks'] }
+    ]}
+  ];
+  // Short chip labels; the full label stays in the tooltip.
+  const CHIP_LABELS = {
+    rowAddSection: '＋ Section', rowPauseAll: '⏸ Pause / ▶ Resume all', rowCollapse: '⊟ Collapse / ⊞ Expand',
+    goalsPane: '🎯 Set Goals', rowRoster: '▤ Roster', rowMaterials: '❖ Materials',
+    matWeekly: 'Weekly bosses', matTalent: 'Talent books', matWeapon: 'Weapon materials', matEnemy: 'Enemy drops',
+    matGems: 'Gems', matLocal: 'Local specialties', matBoss: 'World bosses', matResin: 'Resin plan'
+  };
+  const OPT = Object.fromEntries(ALL_OPTIONS.map(o => [o.key, o]));
+  const PANEL_PAGE_KEY = 'gc-toolkit-options-page';
+
   function renderPanel() {
     if (!panel) return;
-    const { content, draft, note } = panel;
-    const scroll = content.scrollTop;
-    content.innerHTML = '';
-    for (const g of GROUPS) {
-      const h = document.createElement('h3');
-      h.className = 'gcm-group';
-      h.textContent = g.title;
-      content.appendChild(h);
-      for (const o of g.options) {
-        const sec = document.createElement('div');
-        sec.className = cls('gcm-section', 'PlannerOptions_section');
-        sec.appendChild(radioWidget(o, draft, (v) => { draft[o.key] = v; renderPanel(); }));
-        content.appendChild(sec);
-      }
-    }
-    content.scrollTop = scroll;
-    const changed = ALL_OPTIONS.some(o => draft[o.key] !== SETTINGS[o.key]);
-    note.textContent = changed ? 'Unsaved changes — Save reloads the page to apply them.'
-      : `Toolkit v${VERSION} · changes apply after the page reloads`;
-    note.classList.toggle('gcm-changed', changed);
-  }
+    const { draft } = panel;
+    const page = PANEL_PAGES.find(p => p.id === panel.page) || PANEL_PAGES[0];
+    const keepScroll = panel.pane.scrollTop;
+    const set = (k, v) => { draft[k] = v; renderPanel(); };
 
-  function makeSaveButton(onClick) {
-    // Copy the site's own RectButton (the one under "Save" in More Options).
-    const proto = document.querySelector('[class*="Farm_centeredRectButtons"] [class*="RectButton_button"]');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.setAttribute('data-gcm-save', '1');
-    if (proto) {
-      b.className = proto.className;
-      for (const part of ['RectButton_inner', 'RectButton_border', 'RectButton_label']) {
-        const src = proto.querySelector(`[class*="${part}"]`);
-        if (!src) continue;
-        const d = document.createElement('div');
-        d.className = src.className;
-        if (part === 'RectButton_label') d.textContent = 'Save';
-        b.appendChild(d);
-      }
-    } else {
-      b.className = 'gcm-save gcm-save-fallback';
-      b.textContent = 'Save';
+    // Side menu
+    panel.nav.innerHTML = '';
+    for (const p of PANEL_PAGES) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      if (p === page) b.className = 'on';
+      const masters = p.features.map(f => f.key).filter(Boolean);
+      const on = masters.some(k => draft[k] === true);
+      b.innerHTML = `<span class="ic">${p.icon}</span><span class="nm">${p.title}</span><span class="dot${on ? '' : ' off'}"></span>`;
+      b.addEventListener('click', () => {
+        panel.page = p.id;
+        try { localStorage.setItem(PANEL_PAGE_KEY, p.id); } catch (e) { /* ignore */ }
+        panel.pane.scrollTop = 0;
+        renderPanel();
+      });
+      panel.nav.appendChild(b);
     }
-    b.addEventListener('click', onClick);
-    return b;
+
+    // Page
+    const pane = panel.pane;
+    pane.innerHTML = '';
+    const toggle = (k) => {
+      const s = document.createElement('button');
+      s.type = 'button';
+      s.className = 'gco-sw' + (draft[k] === true ? ' on' : '');
+      s.setAttribute('role', 'switch');
+      s.setAttribute('aria-checked', String(draft[k] === true));
+      s.setAttribute('data-gcm-opt', k);
+      s.addEventListener('click', () => set(k, !draft[k]));
+      return s;
+    };
+    const seg = (o) => {
+      const g = document.createElement('span');
+      g.className = 'gco-seg';
+      g.setAttribute('data-gcm-opt', o.key);
+      for (const [v, text] of o.choices) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        if (draft[o.key] === v) b.className = 'on';
+        b.addEventListener('click', () => set(o.key, v));
+        g.appendChild(b);
+      }
+      return g;
+    };
+    const row = (k, nested) => {
+      const o = OPT[k];
+      const r = document.createElement('div');
+      r.className = 'gco-row' + (nested ? ' nested' : '') + (parentsOn(draft, o) ? '' : ' dim');
+      const t = document.createElement('div');
+      t.className = 'txt';
+      t.innerHTML = `<b></b>${o.info ? '<p></p>' : ''}`;
+      t.querySelector('b').textContent = o.label;
+      if (o.info) t.querySelector('p').textContent = o.info;
+      r.appendChild(t);
+      r.appendChild(o.choices ? seg(o) : toggle(k));
+      return r;
+    };
+    const rows = (list, into) => {
+      for (const it of list || []) {
+        if (Array.isArray(it)) it.forEach(k => into.appendChild(row(k, true)));
+        else into.appendChild(row(it, false));
+      }
+    };
+    for (const f of page.features) {
+      const card = document.createElement('div');
+      card.className = 'gco-feature';
+      const head = document.createElement('div');
+      head.className = 'gco-master';
+      const t = document.createElement('div');
+      t.className = 'txt';
+      t.innerHTML = '<h3></h3><p></p>';
+      t.querySelector('h3').textContent = f.title;
+      t.querySelector('p').textContent = f.desc;
+      head.appendChild(t);
+      if (f.key) head.appendChild(toggle(f.key));
+      card.appendChild(head);
+      const hasSubs = (f.rows && f.rows.length) || f.chips || f.rowsAfter || f.note;
+      if (hasSubs) {
+        const subs = document.createElement('div');
+        subs.className = 'gco-subs';
+        rows(f.rows, subs);
+        if (f.chips) {
+          const h = document.createElement('div');
+          h.className = 'gco-chiphead';
+          h.textContent = f.chips.head;
+          subs.appendChild(h);
+          const wrap = document.createElement('div');
+          wrap.className = 'gco-chips';
+          for (const k of f.chips.keys) {
+            const o = OPT[k];
+            const c = document.createElement('button');
+            c.type = 'button';
+            c.textContent = CHIP_LABELS[k] || o.label;
+            c.setAttribute('data-gcm-opt', k);
+            // A chip whose other feature is off can't be used: say which.
+            const others = (Array.isArray(o.parent) ? o.parent : o.parent ? [o.parent] : []).filter(p => p !== f.key);
+            const missing = others.filter(p => draft[p] !== true);
+            if (missing.length) {
+              c.className = 'gco-chip na';
+              c.title = `Turn on ${missing.map(p => (OPT[p] && OPT[p].label) || p).join(' and ')} first`;
+            } else {
+              // Fades with its card only if it depends on the card's switch
+              // (Roster / Materials buttons still work with the row off).
+              c.className = 'gco-chip' + (draft[k] === true ? ' on' : '') + (parentsOn(draft, o) ? '' : ' dim');
+              c.title = o.label + (o.info ? ` — ${o.info}` : '');
+              c.addEventListener('click', () => set(k, !draft[k]));
+            }
+            wrap.appendChild(c);
+          }
+          subs.appendChild(wrap);
+        }
+        rows(f.rowsAfter, subs);
+        if (f.note) {
+          const n = document.createElement('div');
+          n.className = 'gco-note';
+          n.textContent = f.note;
+          subs.appendChild(n);
+        }
+        card.appendChild(subs);
+      }
+      pane.appendChild(card);
+    }
+    pane.scrollTop = keepScroll;
+
+    // Footer
+    const changed = ALL_OPTIONS.filter(o => draft[o.key] !== SETTINGS[o.key]).length;
+    panel.note.innerHTML = changed
+      ? `<b>${changed} change${changed === 1 ? '' : 's'}</b> · apply after the page reloads`
+      : 'No changes';
+    panel.save.disabled = !changed;
   }
 
   // The site's ad bars are fixed to the bottom at z-index 99999 and would
-  // cover the Save button; keep the window above them.
+  // cover the footer; keep the window above them.
   function bottomReserve() {
     let reserve = 0;
     for (const e of document.querySelectorAll('[id$="-adhesive"], [class*="adhesive"]')) {
@@ -320,11 +517,9 @@
   }
   function fitPanel() {
     if (!panel) return;
-    // Ad bars animate in and change height; keep the largest seen while open
-    // so the Save button never ends up underneath.
+    // Ad bars animate in and change height; keep the largest seen while open.
     const reserve = panel.reserve = Math.max(panel.reserve || 0, bottomReserve());
-    panel.modal.style.top = `calc(50% - ${reserve / 2}px)`;
-    panel.modal.style.maxHeight = `calc(100% - ${reserve + 16}px)`;
+    panel.root.style.paddingBottom = `${reserve}px`;
   }
 
   function onPanelKey(e) {
@@ -334,40 +529,44 @@
   function openPanel() {
     if (panel) return;
     const root = document.createElement('div');
-    root.className = 'gcm-root';
+    root.className = 'gco-root';
     root.setAttribute('data-gcm-panel', '1');
     const win = document.createElement('div');
-    win.className = cls('gcm-win', 'Window_window');
-    const modal = document.createElement('div');
-    modal.className = cls('gcm-modal', 'Window_modal');
-    const title = document.createElement('h3');
-    title.className = cls('gcm-title', 'PlannerOptions_windowTitle');
-    title.textContent = 'Script Options';
-    const content = document.createElement('div');
-    content.className = cls('gcm-content', 'PlannerOptions_content');
-    const foot = document.createElement('div');
-    foot.className = cls('gcm-foot', 'PlannerOptions_buttonWrapper');
-    foot.style.flexDirection = 'column';
-    foot.style.alignItems = 'center';
-    const note = document.createElement('p');
-    note.className = 'gcm-note';
-    foot.appendChild(note);
-    foot.appendChild(makeSaveButton(() => {
+    win.className = 'gco-win';
+    win.innerHTML = `
+      <div class="gco-head"><h2>Script Options</h2><small>Toolkit v${VERSION}</small>
+        <button type="button" class="gco-x" title="Close (Esc)">✕</button></div>
+      <div class="gco-body"><nav class="gco-nav"></nav><div class="gco-pane"></div></div>
+      <div class="gco-foot">
+        <button type="button" class="gco-btn ghost gco-reset">Reset to defaults</button>
+        <span class="gco-note"></span>
+        <button type="button" class="gco-btn ghost gco-cancel">Cancel</button>
+        <button type="button" class="gco-btn save gco-save">Save &amp; reload</button>
+      </div>`;
+    root.appendChild(win);
+    root.addEventListener('mousedown', (e) => { if (e.target === root) closePanel(); });
+    document.body.appendChild(root);
+    let page = 'planner';
+    try { page = localStorage.getItem(PANEL_PAGE_KEY) || 'planner'; } catch (e) { /* ignore */ }
+    panel = {
+      root, nav: win.querySelector('.gco-nav'), pane: win.querySelector('.gco-pane'),
+      note: win.querySelector('.gco-note'), save: win.querySelector('.gco-save'),
+      draft: Object.assign({}, SETTINGS), page
+    };
+    win.querySelector('.gco-x').addEventListener('click', closePanel);
+    win.querySelector('.gco-cancel').addEventListener('click', closePanel);
+    win.querySelector('.gco-reset').addEventListener('click', () => {
+      for (const o of ALL_OPTIONS) panel.draft[o.key] = o.def;
+      renderPanel();
+    });
+    panel.save.addEventListener('click', () => {
       const changed = ALL_OPTIONS.some(o => panel.draft[o.key] !== SETTINGS[o.key]);
+      if (!changed) return;
       saveSettings(panel.draft);
       closePanel();
-      if (changed) location.reload();
-    }));
-    modal.appendChild(title);
-    modal.appendChild(content);
-    modal.appendChild(foot);
-    win.appendChild(modal);
-    root.appendChild(win);
-    // Clicking the dark backdrop closes without saving, like the site's dialogs.
-    win.addEventListener('mousedown', (e) => { if (e.target === win) closePanel(); });
-    document.body.appendChild(root);
+      location.reload();
+    });
     window.addEventListener('keydown', onPanelKey, true);
-    panel = { root, modal, content, note, draft: Object.assign({}, SETTINGS) };
     fitPanel();
     window.addEventListener('resize', fitPanel);
     panel.fitTimer = setInterval(fitPanel, 500); // ad bars can appear or grow while open
