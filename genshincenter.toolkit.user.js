@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.6.0
+// @version      1.7.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.6.0';
+  const VERSION = '1.7.0';
 
   // ============================================================
   // 1. Settings
@@ -1382,15 +1382,12 @@
   // Rarity chips are derived from the live roster per tab (see render), not a
   // fixed list — characters are 4-5★, weapons 1-5★.
   const STATUSES = ['active', 'paused'];
-  const OWNERSHIP = ['owned', 'planned'];
 
   const ELEMENT_COLORS = {
     pyro: '#ef7a35', hydro: '#4cc2f1', electro: '#b08fdb', cryo: '#8fd8e8',
     anemo: '#74c2a8', geo: '#f5b64c', dendro: '#a5c83b', none: '#9aa0a6'
   };
   const RARITY_COLORS = { 5: '#e0a44a', 4: '#a97fd0', 3: '#5b93c4', 2: '#5ca87a', 1: '#8c8c8c' };
-  const STATUS_COLORS = { active: '#7ddc7d', paused: '#b9b3a6' };
-  const OWNERSHIP_COLORS = { owned: '#7ddc7d', planned: '#8fb4e8' };
 
   // Site day numbering: 0 = Sunday ... 6 = Saturday (Sunday = all domains)
   const DAY_SHORT = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
@@ -2007,7 +2004,8 @@
             },
             days: Array.isArray(props.domainDays) ? props.domainDays.slice() : [],
             mats: matProgress(props),
-            matGroups: matGroupsOf((props.item || {}).mats),
+            // Ascension materials plus talent materials (books, weekly boss, crown)
+            matGroups: matGroupsOf([...((props.item || {}).mats || []), ...((props.item || {}).talent || [])]),
             paused: isPausedDom(w), // DOM, not props: fiber props can be a commit stale
             wrapper: w
           };
@@ -2069,6 +2067,23 @@
           };
         }
         weapons.push(row);
+      }
+      // For the redesigned rows: picture, the card's resin estimate, and the
+      // domain days (from the card's own materials when the planner gives none).
+      const row = kind === 'char' ? characters[characters.length - 1] : weapons[weapons.length - 1];
+      const um = bg.match(/url\(["']?([^"')]+)["']?\)/);
+      row.img = um ? um[1] : '';
+      const resEl = w.querySelector('[class*="ItemPanel_resinLeft"]');
+      row.resin = resEl ? resEl.textContent.trim() : '';
+      if ((!row.days || !row.days.length) && props && Array.isArray(props.materials)) {
+        const fdb = fullMaterialDb();
+        const want = kind === 'char' ? 8 : 5;
+        for (const m of props.materials) {
+          const mat = m && m.material;
+          if (!mat || mat.filter !== want) continue;
+          const d = (fdb[mat.id] || mat).days;
+          if (Array.isArray(d) && d.length) { row.days = d.filter(x => x !== 0); break; }
+        }
       }
     }
     return { characters, weapons };
@@ -2514,6 +2529,125 @@
     .gcr-native .gcr-sel { padding: 2px 8px; }
     .gcr-native .gcr-sel option { background: #282d41; color: #ccc; }
     .gcr-native .gcr-foot { border-top: 1px solid rgba(255,255,255,0.2); opacity: 1; color: #ccc; }
+    /* ============================================================
+       Roster window, redesigned (Toolkit 1.7)
+       ============================================================ */
+    .gcr-native .gcr-roster2 { position: relative; }
+    .gcr-native .gcr-roster2.gcr-fopen { min-height: min(600px, var(--gcr-maxh, 88vh)); }
+    .gcr-native .gcr-tool { flex-wrap: wrap; align-items: center; gap: 8px; }
+    .gcr-native .gcr-searchwrap { flex: 1 1 160px; min-width: 0; max-width: 320px; position: relative; margin-left: 6px; }
+    .gcr-native .gcr-searchwrap::before { content: '⌕'; position: absolute; left: 10px; top: 50%; transform: translateY(-52%);
+      font-size: 16px; color: rgba(30,30,40,0.45); pointer-events: none; }
+    .gcr-native .gcr-search { box-sizing: border-box; display: block; width: 100%; min-width: 0; padding: 6px 10px 6px 28px; border-radius: 16px; border: none; background: #ece5d8;
+      color: #1e1e28; font: 600 13px Montserrat, sans-serif; box-shadow: 0 0 4px rgba(0,0,0,0.5); }
+    .gcr-native .gcr-search:focus { outline: none; box-shadow: 0 0 7px #aaa; }
+    .gcr-native .gcr-fbtn { display: inline-flex; align-items: center; gap: 6px; font: 700 13px Montserrat, sans-serif; padding: 5px 14px;
+      border-radius: 16px; border: none; background: rgba(219,207,184,0.6); color: #1e1e28; cursor: pointer; box-shadow: 0 0 4px rgba(0,0,0,0.5); }
+    .gcr-native .gcr-fbtn:hover, .gcr-native .gcr-fbtn.on { background: #ece5d8; }
+    .gcr-native .gcr-fbtn b { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
+      border-radius: 9px; background: #38a6c2; color: #000; font-size: 11px; line-height: 1; }
+    .gcr-native .gcr-sortwrap { display: inline-flex; align-items: center; gap: 4px; font: 700 12px Montserrat, sans-serif; color: #1e1e28; }
+    .gcr-native .gcr-sortsel { font: 700 12px Montserrat, sans-serif; padding: 5px 6px; border-radius: 14px; border: none;
+      background: rgba(219,207,184,0.6); color: #1e1e28; box-shadow: 0 0 4px rgba(0,0,0,0.5); cursor: pointer; }
+    .gcr-native .gcr-sortsel option { background: #282d41; color: #ccc; }
+    .gcr-native .gcr-sortdir { width: 26px; height: 26px; border-radius: 50%; border: none; padding: 0; display: inline-flex;
+      align-items: center; justify-content: center; font-size: 12px; line-height: 1; background: rgba(219,207,184,0.6); color: #1e1e28;
+      cursor: pointer; box-shadow: 0 0 4px rgba(0,0,0,0.5); }
+    .gcr-native .gcr-sortdir:hover, .gcr-native .gcr-sortsel:hover { background: #ece5d8; }
+    .gcr-native .gcr-tool .gcr-close { margin-left: auto; }
+    /* the site's red close button: keep the cross dead centre */
+    .gcr-native .gcr-x.gcr-close { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+      background-position: 50% 50%; background-origin: border-box; background-clip: padding-box; }
+    .gcr-native .gcr-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.12); font-size: 12px; flex-shrink: 0; }
+    .gcr-native .gcr-pills .lbl { color: #ffd780; font-weight: 700; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase; margin-right: 2px; }
+    .gcr-native .gcr-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 10px; border-radius: 12px;
+      background: rgba(56,166,194,0.25); color: #ece5d8; font-weight: 600; }
+    .gcr-native .gcr-pill button { width: 16px; height: 16px; border-radius: 50%; border: none; padding: 0; display: inline-flex;
+      align-items: center; justify-content: center; font-size: 9px; line-height: 1; background: rgba(0,0,0,0.35); color: #ece5d8; cursor: pointer; }
+    .gcr-native .gcr-clearall { background: none; border: none; color: #ffd780; text-decoration: underline; font: 600 12px Montserrat, sans-serif; cursor: pointer; }
+    .gcr-native .gcr-fpanel { position: absolute; top: 50px; right: 12px; z-index: 5; width: min(440px, calc(100% - 24px));
+      max-height: calc(100% - 64px); overflow-y: auto; overflow-x: hidden; background: #282d41; border-radius: 8px; padding: 12px 14px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.65); border: 1px solid rgba(255,255,255,0.1); }
+    .gcr-native .gcr-fpanel h4 { margin: 10px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: #ffd780; }
+    .gcr-native .gcr-fpanel h4:first-child { margin-top: 0; }
+    .gcr-native .gcr-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .gcr-native .gcr-opt { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 11px; border-radius: 14px;
+      border: none; background: rgba(219,207,184,0.22); color: #ccc; font: 700 12px Montserrat, sans-serif; cursor: pointer; }
+    .gcr-native .gcr-opt:hover { background: rgba(219,207,184,0.4); color: #fff; }
+    .gcr-native .gcr-opt.on { background: #ece5d8; color: #000; }
+    .gcr-native .gcr-opt.icon { width: 34px; height: 30px; padding: 0; }
+    .gcr-native .gcr-opt.icon i { width: 20px; height: 20px; background: center / contain no-repeat; }
+    .gcr-native .gcr-opt.icon.on { background: #38a6c2; }
+    .gcr-native .gcr-opt.icon.wt { background: rgba(219,207,184,0.55); }
+    .gcr-native .gcr-opt.icon.wt:hover { background: #ece5d8; }
+    .gcr-native .gcr-opt.icon.wt.on { background: #38a6c2; box-shadow: 0 0 0 2px #ece5d8; }
+    .gcr-native .gcr-inpanel { margin: 0; }
+    .gcr-native .gcr-inpanel .gcr-flabel { display: none; }
+    .gcr-native .gcr-inpanel .gcr-matsearch-wrap, .gcr-native .gcr-inpanel .gcr-matsearch { width: 100%; box-sizing: border-box; }
+    .gcr-native .gcr-ffoot { display: flex; justify-content: space-between; margin-top: 12px; }
+    .gcr-native .gcr-ffoot button { background: none; border: none; color: #ffd780; font: 700 12px Montserrat, sans-serif; cursor: pointer; text-decoration: underline; }
+    .gcr-native .gcr-t2 { font-size: 13px; }
+    .gcr-native .gcr-t2 th { text-align: left; font-size: 11px; letter-spacing: 0.5px; text-transform: uppercase; white-space: nowrap; }
+    .gcr-native .gcr-t2 th.nosort { cursor: default; }
+    .gcr-native .gcr-t2 th.nosort:hover { background: #282d41; }
+    .gcr-native .gcr-t2 td { padding: 7px 10px; vertical-align: middle; text-align: left; }
+    .gcr-native .gcr-t2 tr.paused td { opacity: 0.5; }
+    .gcr-native .gcr-who { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+    .gcr-native .gcr-por { width: 44px; height: 44px; flex-shrink: 0; border-radius: 6px; background-size: cover, cover;
+      background-position: center; box-shadow: 0 0 3px rgba(0,0,0,0.7); }
+    .gcr-native .gcr-name { font-weight: 700; font-size: 14px; color: #ece5d8; }
+    .gcr-native .gcr-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 11px; font-weight: 600; color: rgba(236,229,216,0.65); }
+    .gcr-native .gcr-meta i { width: 18px; height: 18px; display: inline-block; background: center / contain no-repeat; }
+    .gcr-native .gcr-meta i.w { border-radius: 50%; background-color: rgba(219,207,184,0.55); background-size: 13px; }
+    .gcr-native .gcr-stars { color: #ffd780; font-size: 10px; letter-spacing: -1px; }
+    .gcr-native .gcr-badge { padding: 0 6px; border-radius: 8px; background: rgba(219,207,184,0.18); color: #ece5d8; font-size: 11px; font-weight: 700; }
+    .gcr-native .gcr-badge.max { background: #ece5d8; color: #000; }
+    .gcr-native .gcr-badge.plan { background: rgba(143,180,232,0.25); color: #bcd3f5; }
+    .gcr-native .gcr-dim { opacity: 0.4; }
+    .gcr-native .gcr-lv { font-weight: 700; white-space: nowrap; color: #ece5d8; }
+    .gcr-native .gcr-lv small, .gcr-native .gcr-tal small { margin: 0 3px; color: rgba(236,229,216,0.5); font-weight: 600; }
+    .gcr-native .gcr-mini { height: 4px; width: 72px; margin-top: 5px; border-radius: 2px; background: rgba(255,255,255,0.1); overflow: hidden; }
+    .gcr-native .gcr-mini > div { height: 100%; background: #38a6c2; }
+    .gcr-native .gcr-mini.wide { width: 100%; height: 6px; }
+    .gcr-native .gcr-mini.wide > div { background: linear-gradient(90deg, #38a6c2, #8de3a6); }
+    .gcr-native .gcr-tal { display: flex; gap: 4px; }
+    .gcr-native .gcr-tal span { padding: 2px 7px; border-radius: 5px; background: rgba(0,0,0,0.3); font-weight: 700; font-size: 12px; white-space: nowrap; color: #ece5d8; }
+    .gcr-native .gcr-strip { display: flex; gap: 2px; }
+    .gcr-native .gcr-strip span { width: 22px; padding: 3px 0; text-align: center; border-radius: 4px; font-size: 10px; font-weight: 700;
+      color: rgba(236,229,216,0.25); background: rgba(0,0,0,0.2); }
+    .gcr-native .gcr-strip span.open { background: rgba(219,207,184,0.75); color: #1e1e28; }
+    .gcr-native .gcr-strip span.today { box-shadow: inset 0 0 0 2px #ffd780; }
+    .gcr-native .gcr-strip span.open.today { background: #ffd780; }
+    .gcr-native .gcr-prog { min-width: 160px; }
+    .gcr-native .gcr-prog .row { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 600; color: rgba(236,229,216,0.6); }
+    .gcr-native .gcr-prog b { color: #ece5d8; }
+    .gcr-native .gcr-resin { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+    .gcr-native .gcr-resin i { width: 14px; height: 14px; background: url("/images/general/resin.png") center / contain no-repeat; }
+    .gcr-native .gcr-acts { text-align: right; white-space: nowrap; }
+    .gcr-native .gcr-ibtn { width: 30px; height: 30px; margin-left: 4px; border-radius: 50%; border: none; padding: 0; cursor: pointer;
+      background: rgba(219,207,184,0.6) center / 60% no-repeat; box-shadow: 0 0 4px rgba(0,0,0,0.5); opacity: 0.6; transition: opacity 0.1s; }
+    .gcr-native .gcr-t2 tr:hover .gcr-ibtn { opacity: 1; }
+    .gcr-native .gcr-ibtn:hover { background-color: #ece5d8; }
+    @media (hover: none) { .gcr-native .gcr-ibtn { opacity: 1; } }
+    @media (max-width: 640px) {
+      .gcr-native .gcr-searchwrap { order: 5; flex-basis: 100%; max-width: none; margin-left: 0; }
+      .gcr-native .gcr-fpanel { top: 96px; right: 8px; width: calc(100% - 16px); }
+      .gcr-native .gcr-t2 thead { display: none; }
+      .gcr-native .gcr-t2, .gcr-native .gcr-t2 tbody { display: block; }
+      .gcr-native .gcr-t2 tr { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding: 10px 12px;
+        border-bottom: 1px solid rgba(255,255,255,0.08); }
+      .gcr-native .gcr-t2 td { display: block; padding: 0; border: none; }
+      .gcr-native .gcr-t2 td:first-child { grid-column: 1 / 2; }
+      .gcr-native .gcr-t2 td.gcr-acts { grid-column: 2; grid-row: 1; align-self: center; }
+      .gcr-native .gcr-t2 td[data-label] { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+      .gcr-native .gcr-t2 td[data-label]::before { content: attr(data-label); width: 64px; flex-shrink: 0; font-size: 10px; font-weight: 700;
+        letter-spacing: 0.4px; text-transform: uppercase; color: #ffd780; }
+      .gcr-native .gcr-t2 td[data-label] > * { flex: 1; min-width: 0; }
+      .gcr-native .gcr-t2 td[data-label] .gcr-mini:not(.wide) { display: none; }
+      .gcr-native .gcr-who { min-width: 0; }
+      .gcr-native .gcr-prog { min-width: 0; }
+    }
   `;
   const styleEl = document.createElement('style');
   styleEl.textContent = css;
@@ -2534,22 +2668,19 @@
 
   const view = {
     characters: {
-      sortKey: 'name', sortDir: 1, matMode: 'or',
+      sortKey: 'name', sortDir: 1, matMode: 'or', q: '',
       f: { element: new Set(), weapon: new Set(), rarity: new Set(),
            days: new Set(), status: new Set(DEFAULT_ACTIVE_ONLY ? ['active'] : []),
            owned: new Set(), materials: new Set() }
     },
     weapons: {
-      sortKey: 'name', sortDir: 1, matMode: 'or',
+      sortKey: 'name', sortDir: 1, matMode: 'or', q: '',
       f: { wtype: new Set(), rarity: new Set(), days: new Set(),
            status: new Set(DEFAULT_ACTIVE_ONLY ? ['active'] : []), materials: new Set() }
     }
   };
 
   const EMPTY_SET = new Set();
-  function anyFilterActive(v) {
-    return Object.keys(v.f).some(k => v.f[k].size > 0);
-  }
   function clearFilters(v) {
     for (const k of Object.keys(v.f)) v.f[k].clear();
   }
@@ -3027,18 +3158,6 @@
   // ============================================================
   // Rendering
   // ============================================================
-  function chip(label, value, set, colorMap, extraClass) {
-    const b = document.createElement('button');
-    b.className = 'gcr-chip' + (set.has(value) ? ' on' : '') + (extraClass ? ' ' + extraClass : '');
-    b.textContent = label;
-    if (colorMap && colorMap[value]) b.style.setProperty('--chip', colorMap[value]);
-    b.addEventListener('click', () => {
-      if (set.has(value)) set.delete(value); else set.add(value);
-      render();
-    });
-    return b;
-  }
-
   function filterRow(label, chips) {
     const row = document.createElement('div');
     row.className = 'gcr-frow';
@@ -4119,162 +4238,340 @@
   function onMaterialsKey(e) { if (e.key === 'Escape') { e.stopPropagation(); closeMaterials(); } }
   function toggleMaterials() { if (matOverlay) closeMaterials(); else openMaterials(); }
 
+  // ============================================================
+  // Roster window (toolbar + Filters panel + rich rows)
+  // ============================================================
+  let filtersOpen = false;
+  const SORTS = {
+    characters: [['name', 'Name'], ['element', 'Element'], ['cons', 'Constellation'], ['level', 'Level'], ['mats', 'Progress']],
+    weapons: [['name', 'Name'], ['level', 'Level'], ['mats', 'Progress']]
+  };
+  const DAY_STRIP = [1, 2, 3, 4, 5, 6, 0];
+  const ICON = {
+    element: e => `/images/general/elements/${e}.png`,
+    weapon: w => `/images/general/billets/${w}.png`
+  };
+
+  function searchOk(r, q) { return !q || r.name.toLowerCase().includes(q); }
+
+  // Active filters as removable pills: [label, remove()]
+  function activePills(v, tab) {
+    const out = [];
+    const f = v.f;
+    if (v.q) out.push([`“${v.q}”`, () => { v.q = ''; }]);
+    for (const s of f.status) out.push([s === 'active' ? 'Active only' : 'Paused', () => f.status.delete(s)]);
+    if (f.owned) for (const o of f.owned) out.push([o === 'owned' ? 'Owned' : 'Planned only', () => f.owned.delete(o)]);
+    if (f.element) for (const e of f.element) out.push([titleCase(e), () => f.element.delete(e)]);
+    const wset = tab === 'characters' ? f.weapon : f.wtype;
+    for (const w of wset) out.push([titleCase(w), () => wset.delete(w)]);
+    for (const n of f.rarity) out.push([`${n}★`, () => f.rarity.delete(n)]);
+    for (const d of f.days) out.push([`Farmable ${DAY_SHORT[d]}`, () => f.days.delete(d)]);
+    if (f.materials.size) {
+      const idx = buildMaterialIndex();
+      for (const k of f.materials) {
+        const g = idx.groups.get(k);
+        out.push([`Needs ${g ? g.label : k}`, () => f.materials.delete(k)]);
+      }
+    }
+    return out;
+  }
+
+  function optChip(content, on, onClick, title, icon) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'gcr-opt' + (on ? ' on' : '') + (icon ? ' icon' : '') + (icon && icon.includes('/billets/') ? ' wt' : '');
+    if (icon) {
+      const i = document.createElement('i');
+      i.style.backgroundImage = `url('${icon}')`;
+      b.appendChild(i);
+    } else b.textContent = content;
+    if (title) b.title = title;
+    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); render(); });
+    return b;
+  }
+  const toggleIn = (set, val) => () => { if (set.has(val)) set.delete(val); else set.add(val); };
+
+  function buildFilterPanel(v, tab) {
+    const p = document.createElement('div');
+    p.className = 'gcr-fpanel';
+    p.addEventListener('click', e => e.stopPropagation());
+    const sec = (title, nodes) => {
+      const h = document.createElement('h4');
+      h.textContent = title;
+      p.appendChild(h);
+      const w = document.createElement('div');
+      w.className = 'gcr-opts';
+      nodes.forEach(n => w.appendChild(n));
+      p.appendChild(w);
+    };
+    const show = STATUSES.map(s => optChip(titleCase(s), v.f.status.has(s), toggleIn(v.f.status, s)));
+    if (tab === 'characters') {
+      show.push(optChip('Owned', v.f.owned.has('owned'), toggleIn(v.f.owned, 'owned')));
+      show.push(optChip('Planned only', v.f.owned.has('planned'), toggleIn(v.f.owned, 'planned'), 'Not obtained in-game yet'));
+    }
+    sec('Show', show);
+    if (tab === 'characters') {
+      sec('Element', ELEMENTS.map(e => optChip(titleCase(e), v.f.element.has(e), toggleIn(v.f.element, e), titleCase(e), ICON.element(e))));
+      sec('Weapon', WEAPON_TYPES.map(w => optChip(titleCase(w), v.f.weapon.has(w), toggleIn(v.f.weapon, w), titleCase(w), ICON.weapon(w))));
+    } else {
+      sec('Type', WEAPON_TYPES.map(w => optChip(titleCase(w), v.f.wtype.has(w), toggleIn(v.f.wtype, w), titleCase(w), ICON.weapon(w))));
+    }
+    const rar = [...new Set((data[tab] || []).map(r => r.rarity).filter(Boolean))].sort((a, b) => b - a);
+    if (rar.length) sec('Rarity', rar.map(n => optChip(`${n}★`, v.f.rarity.has(n), toggleIn(v.f.rarity, n))));
+    const today = serverWeekday();
+    sec('Farmable on', FILTER_DAYS.map(d => optChip(d === today ? `Today (${DAY_SHORT[d]})` : DAY_SHORT[d],
+      v.f.days.has(d), toggleIn(v.f.days, d), DAY_LONG[d])));
+    if (S.rosterMatFilter) {
+      const h = document.createElement('h4');
+      h.textContent = 'Needs material';
+      p.appendChild(h);
+      const picker = buildMaterialPicker(v, tab);
+      picker.classList.add('gcr-inpanel');
+      p.appendChild(picker);
+    }
+    const foot = document.createElement('div');
+    foot.className = 'gcr-ffoot';
+    const clear = document.createElement('button');
+    clear.type = 'button';
+    clear.textContent = 'Clear all';
+    clear.addEventListener('click', (e) => { e.stopPropagation(); clearFilters(v); v.q = ''; render(); });
+    const done = document.createElement('button');
+    done.type = 'button';
+    done.textContent = 'Done';
+    done.addEventListener('click', (e) => { e.stopPropagation(); filtersOpen = false; render(); });
+    foot.appendChild(clear);
+    foot.appendChild(done);
+    p.appendChild(foot);
+    return p;
+  }
+
+  function whoCell(r) {
+    const stars = r.rarity ? `<span class="gcr-stars">${'★'.repeat(r.rarity)}</span>` : '';
+    let meta = stars;
+    if (r.kind === 'char') {
+      if (r.element && ELEMENTS.includes(r.element)) meta += `<i title="${titleCase(r.element)}" style="background-image:url('${ICON.element(r.element)}')"></i>`;
+      if (r.weapon && WEAPON_TYPES.includes(r.weapon)) meta += `<i class="w" title="${titleCase(r.weapon)}" style="background-image:url('${ICON.weapon(r.weapon)}')"></i>`;
+      if (r.constellation !== null && r.constellation !== undefined) meta += `<span class="gcr-badge${r.constellation >= 6 ? ' max' : ''}">C${r.constellation}</span>`;
+      if (r.obtained === false) meta += '<span class="gcr-badge plan" title="Not obtained in-game yet">planned</span>';
+    } else {
+      if (r.wtype && WEAPON_TYPES.includes(r.wtype)) meta += `<i class="w" title="${titleCase(r.wtype)}" style="background-image:url('${ICON.weapon(r.wtype)}')"></i>`;
+      if (r.refine !== null && r.refine !== undefined) meta += `<span class="gcr-badge${r.refine >= 5 ? ' max' : ''}">R${r.refine}</span>`;
+    }
+    const bg = RARITY_BG[r.rarity] || RARITY_BG[4];
+    const img = r.img ? `url('${r.img}'),` : '';
+    return `<div class="gcr-who"><div class="gcr-por" style="background-image:${img}linear-gradient(160deg, ${bg})"></div>` +
+      `<div class="gcr-whotxt"><div class="gcr-name">${escapeHtml(r.name)}${r.paused ? ' <span class="gcr-badge">paused</span>' : ''}</div>` +
+      `<div class="gcr-meta">${meta}</div></div></div>`;
+  }
+  function lvCell(lvl) {
+    if (!lvl || lvl.current === null) return '<span class="gcr-dim">—</span>';
+    const star = lvl.ascended ? '★' : '';
+    const pct = lvl.target ? Math.max(0, Math.min(100, Math.round(100 * (lvl.current - 1) / Math.max(1, lvl.target - 1)))) : 100;
+    const to = (lvl.target === null || lvl.target === lvl.current) ? '' : `<small>→</small>${lvl.target}`;
+    return `<div class="gcr-lv">${lvl.current}${star}${to}</div><div class="gcr-mini"><div style="width:${pct}%"></div></div>`;
+  }
+  function talCell(t) {
+    const one = (x) => {
+      if (!x || x.current === null) return '<span>—</span>';
+      return (x.target === null || x.target === x.current) ? `<span>${x.current}</span>` : `<span>${x.current}<small>→</small>${x.target}</span>`;
+    };
+    return `<div class="gcr-tal" title="Attack / Skill / Burst">${one(t.attack)}${one(t.skill)}${one(t.burst)}</div>`;
+  }
+  function stripCell(days, what) {
+    if (!days || !days.length) return '<span class="gcr-dim">—</span>';
+    const today = serverWeekday();
+    return `<div class="gcr-strip" title="${escapeHtml(what)}: ${days.filter(d => d !== 0).map(d => DAY_LONG[d]).join(', ')} and Sunday">` +
+      DAY_STRIP.map(d => `<span class="${days.includes(d) || d === 0 ? 'open' : ''}${d === today ? ' today' : ''}">${DAY_SHORT[d]}</span>`).join('') + '</div>';
+  }
+  function progCell(r) {
+    const m = r.mats;
+    const pct = m ? Math.min(100, m.pct) : null;
+    const resin = r.resin ? `<span class="gcr-resin"><i></i>${escapeHtml(r.resin)}</span>` : '';
+    return `<div class="gcr-prog"><div class="row"><span>${pct === null ? '—' : `<b>${pct}%</b> of materials`}</span>${resin}</div>` +
+      `<div class="gcr-mini wide"><div style="width:${pct === null ? 0 : Math.max(pct, pct > 0 ? 2 : 0)}%"></div></div></div>`;
+  }
+
   function render() {
     if (!overlay) return;
     hideSiteTip();
     const modal = overlay.querySelector('.gcr-modal');
+    const keep = modal.querySelector('.gcr-scroll');
+    const keepScroll = keep ? keep.scrollTop : 0;
+    const searchFocused = document.activeElement && document.activeElement.classList.contains('gcr-search');
+    const caret = searchFocused ? document.activeElement.selectionStart : null;
     modal.innerHTML = '';
+    modal.classList.add('gcr-roster2');
+    modal.classList.toggle('gcr-fopen', filtersOpen); // room for the Filters panel
 
-    // ---- Head / tabs ----
+    const v = view[activeTab];
+    if (typeof v.q !== 'string') v.q = '';
+    const all = data[activeTab] || [];
+    const filtered = rowsFor(activeTab);
+    const rows = filtered.filter(r => searchOk(r, v.q.toLowerCase()));
+
+    // ---- Toolbar ----
     const head = document.createElement('div');
-    head.className = 'gcr-head';
-    const tabDefs = [
-      ['characters', 'Characters'],
-      ['weapons', 'Weapons']
-    ];
-    for (const [tab, label] of tabDefs) {
+    head.className = 'gcr-head gcr-tool';
+    for (const [tab, label] of [['characters', 'Characters'], ['weapons', 'Weapons']]) {
       const b = document.createElement('button');
       b.className = 'gcr-tab' + (activeTab === tab ? ' on' : '');
       b.innerHTML = `${label}<span class="gcr-tabn">${(data[tab] || []).length}</span>`;
-      b.addEventListener('click', () => { activeTab = tab; render(); });
+      b.addEventListener('click', () => { activeTab = tab; filtersOpen = false; render(); });
       head.appendChild(b);
     }
+    const sw = document.createElement('div');
+    sw.className = 'gcr-searchwrap';
+    const search = document.createElement('input');
+    search.type = 'text';
+    search.className = 'gcr-search';
+    search.placeholder = 'Search by name';
+    search.value = v.q;
+    search.addEventListener('input', () => { v.q = search.value; render(); });
+    sw.appendChild(search);
+    head.appendChild(sw);
+    const pills = activePills(v, activeTab);
+    const fb = document.createElement('button');
+    fb.className = 'gcr-fbtn' + (filtersOpen ? ' on' : '');
+    const fcount = pills.filter(p => !p[0].startsWith('“')).length;
+    fb.innerHTML = `Filters${fcount ? `<b>${fcount}</b>` : ''}`;
+    fb.addEventListener('click', (e) => { e.stopPropagation(); filtersOpen = !filtersOpen; render(); });
+    head.appendChild(fb);
+    const sortWrap = document.createElement('label');
+    sortWrap.className = 'gcr-sortwrap';
+    sortWrap.innerHTML = '<span>Sort</span>';
+    const sel = document.createElement('select');
+    sel.className = 'gcr-sortsel';
+    for (const [k, label] of SORTS[activeTab]) {
+      const o = document.createElement('option');
+      o.value = k;
+      o.textContent = label;
+      if (v.sortKey === k) o.selected = true;
+      sel.appendChild(o);
+    }
+    if (!SORTS[activeTab].some(s => s[0] === v.sortKey)) { v.sortKey = 'name'; v.sortDir = 1; sel.value = 'name'; }
+    sel.addEventListener('change', () => {
+      v.sortKey = sel.value;
+      v.sortDir = ['name', 'element'].includes(sel.value) ? 1 : -1;
+      render();
+    });
+    sortWrap.appendChild(sel);
+    const dir = document.createElement('button');
+    dir.type = 'button';
+    dir.className = 'gcr-sortdir';
+    dir.textContent = v.sortDir === 1 ? '▲' : '▼';
+    dir.title = v.sortDir === 1 ? 'Ascending' : 'Descending';
+    dir.addEventListener('click', (e) => { e.preventDefault(); v.sortDir *= -1; render(); });
+    sortWrap.appendChild(dir);
+    head.appendChild(sortWrap);
     const x = document.createElement('button');
     x.className = 'gcr-x gcr-close';
-    x.style.marginLeft = 'auto';
     x.textContent = 'Close';
     x.title = 'Close (Esc)';
     x.addEventListener('click', closeModal);
     head.appendChild(x);
     modal.appendChild(head);
 
-    const v = view[activeTab];
-    const rows = rowsFor(activeTab);
-    const all = data[activeTab] || [];
-
-    // ---- Filters ----
-    const filters = document.createElement('div');
-    filters.className = 'gcr-filters';
-    const today = new Date().getDay();
-
-    if (activeTab === 'characters') {
-      filters.appendChild(filterRow('ELEMENT',
-        ELEMENTS.map(e => chip(titleCase(e), e, v.f.element, ELEMENT_COLORS))));
-      filters.appendChild(filterRow('WEAPON',
-        WEAPON_TYPES.map(w => chip(titleCase(w), w, v.f.weapon, null))));
+    // ---- Active filters ----
+    const bar = document.createElement('div');
+    bar.className = 'gcr-pills';
+    if (pills.length) {
+      const l = document.createElement('span');
+      l.className = 'lbl';
+      l.textContent = 'Showing';
+      bar.appendChild(l);
+      for (const [label, remove] of pills) {
+        const s = document.createElement('span');
+        s.className = 'gcr-pill';
+        s.textContent = label;
+        const i = document.createElement('button');
+        i.type = 'button';
+        i.textContent = '✕';
+        i.title = 'Remove';
+        i.addEventListener('click', () => { remove(); render(); });
+        s.appendChild(i);
+        bar.appendChild(s);
+      }
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'gcr-clearall';
+      c.textContent = 'show all';
+      c.title = 'Remove every filter on this tab, including the default active-only filter';
+      c.addEventListener('click', () => { clearFilters(v); v.q = ''; render(); });
+      bar.appendChild(c);
     } else {
-      filters.appendChild(filterRow('TYPE',
-        WEAPON_TYPES.map(w => chip(titleCase(w), w, v.f.wtype, null))));
+      bar.innerHTML = '<span class="lbl">Showing everything</span>';
     }
-
-    // Rarity chips derived from what's actually on this tab (characters are
-    // only 4-5★; weapons span 1-5★) rather than a hardcoded list.
-    const raritiesPresent = [...new Set((data[activeTab] || []).map(r => r.rarity).filter(Boolean))]
-      .sort((a, b) => b - a);
-    if (raritiesPresent.length) {
-      filters.appendChild(filterRow('RARITY',
-        raritiesPresent.map(n => chip(`${n}★`, n, v.f.rarity, RARITY_COLORS))));
-    }
-
-    filters.appendChild(filterRow('DOMAIN',
-      FILTER_DAYS.map(d => chip(DAY_SHORT[d], d, v.f.days, null, d === today ? 'today' : ''))));
-
-    if (S.rosterMatFilter) filters.appendChild(buildMaterialPicker(v, activeTab));
-
-    const statusChips = STATUSES.map(s => chip(titleCase(s), s, v.f.status, STATUS_COLORS));
-    if (activeTab === 'characters') {
-      for (const o of OWNERSHIP) statusChips.push(chip(titleCase(o), o, v.f.owned, OWNERSHIP_COLORS));
-    }
-    const sRow = filterRow('SHOW', statusChips);
-    if (anyFilterActive(v)) {
-      const clear = document.createElement('button');
-      clear.className = 'gcr-clear';
-      clear.textContent = 'show all';
-      clear.title = 'Remove every filter on this tab, including the default active-only filter';
-      clear.addEventListener('click', () => { clearFilters(v); render(); });
-      sRow.appendChild(clear);
-    }
-    filters.appendChild(sRow);
-    modal.appendChild(filters);
+    modal.appendChild(bar);
+    if (filtersOpen) modal.appendChild(buildFilterPanel(v, activeTab));
 
     // ---- Table ----
     const scroll = document.createElement('div');
     scroll.className = 'gcr-scroll';
-
     if (rows.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'gcr-empty';
       const pausedAll = all.length > 0 && all.every(r => r.paused);
-      if (all.length === 0) {
-        empty.textContent = `No ${activeTab} found on the planner.`;
-      } else if (pausedAll && v.f.status.size === 1 && v.f.status.has('active')) {
-        empty.textContent = `All ${all.length} ${activeTab} are paused. Turn on the "Paused" chip to see them.`;
-      } else {
-        empty.textContent = 'Nothing matches the current filters.';
-      }
+      if (all.length === 0) empty.textContent = `No ${activeTab} found on the planner.`;
+      else if (pausedAll && v.f.status.size === 1 && v.f.status.has('active')) empty.textContent = `All ${all.length} ${activeTab} are paused. Remove “Active only” to see them.`;
+      else empty.textContent = 'Nothing matches the current search and filters.';
       scroll.appendChild(empty);
     } else {
-      const cols = COLUMNS[activeTab];
+      const isChar = activeTab === 'characters';
       const table = document.createElement('table');
-      table.className = 'gcr-table';
-
+      table.className = 'gcr-table gcr-t2';
+      const headers = isChar
+        ? [['Character', 'name'], ['Level', 'level'], ['Talents', null], ['Books', null], ['Progress', 'mats']]
+        : [['Weapon', 'name'], ['Level', 'level'], ['Materials', null], ['Progress', 'mats']];
       const thead = document.createElement('thead');
       const htr = document.createElement('tr');
-      for (const c of cols) {
+      for (const [label, key] of headers) {
         const th = document.createElement('th');
-        if (c.num) th.className = 'num';
-        if (v.sortKey === c.sort) {
-          th.classList.add('sorted');
-          th.innerHTML = `${c.label} <span class="gcr-arrow">${v.sortDir === 1 ? '▲' : '▼'}</span>`;
-        } else {
-          th.textContent = c.label;
-        }
-        th.addEventListener('click', () => {
-          if (v.sortKey === c.sort) v.sortDir *= -1;
-          else { v.sortKey = c.sort; v.sortDir = c.num ? -1 : 1; }
-          render();
-        });
+        if (key) {
+          if (v.sortKey === key) { th.classList.add('sorted'); th.innerHTML = `${label} <span class="gcr-arrow">${v.sortDir === 1 ? '▲' : '▼'}</span>`; }
+          else th.textContent = label;
+          th.addEventListener('click', () => {
+            if (v.sortKey === key) v.sortDir *= -1;
+            else { v.sortKey = key; v.sortDir = key === 'name' ? 1 : -1; }
+            render();
+          });
+        } else { th.textContent = label; th.className = 'nosort'; }
         htr.appendChild(th);
       }
-      if (S.rosterRowActions) {
-        const thAct = document.createElement('th');
-        thAct.className = 'num';
-        thAct.style.cursor = 'default';
-        htr.appendChild(thAct);
-      }
+      if (S.rosterRowActions) { const th = document.createElement('th'); th.className = 'nosort'; htr.appendChild(th); }
       thead.appendChild(htr);
       table.appendChild(thead);
-
       const tbody = document.createElement('tbody');
       for (const r of rows) {
         const tr = document.createElement('tr');
         tr.className = 'gcr-row' + (r.paused ? ' paused' : '');
         tr.title = 'Click to jump to this card';
         tr.addEventListener('click', () => jumpTo(r));
-        for (const c of cols) {
+        const cells = isChar
+          ? [whoCell(r), lvCell(r.level), talCell(r.talents || {}), stripCell(r.days, 'Talent books'), progCell(r)]
+          : [whoCell(r), lvCell(r.level), stripCell(r.days, 'Weapon materials'), progCell(r)];
+        const labels = isChar ? ['', 'Level', 'Talents', 'Books', 'Progress'] : ['', 'Level', 'Materials', 'Progress'];
+        cells.forEach((html, i) => {
           const td = document.createElement('td');
-          if (c.num) td.className = 'num';
-          td.innerHTML = c.cell(r);
+          td.innerHTML = html;
+          if (labels[i]) td.setAttribute('data-label', labels[i]);
           tr.appendChild(td);
-        }
+        });
         if (S.rosterRowActions) {
-        const tdAct = document.createElement('td');
-        tdAct.className = 'num gcr-acts';
-        for (const [kind, glyph, title] of [['edit', '✎', 'Edit'], ['ascend', '⇧', 'Ascend']]) {
-          const b = document.createElement('button');
-          b.className = 'gcr-pw';
-          b.textContent = glyph;
-          b.title = title;
-          b.addEventListener('click', (e) => { e.stopPropagation(); openCardDialog(r, kind); });
-          tdAct.appendChild(b);
-        }
-        const pw = document.createElement('button');
-        pw.className = 'gcr-pw';
-        pw.textContent = r.paused ? '▶' : '⏸';
-        pw.title = r.paused ? 'Resume' : 'Pause';
-        pw.addEventListener('click', (e) => { e.stopPropagation(); togglePause(r); });
-        tdAct.appendChild(pw);
-        tr.appendChild(tdAct);
+          const td = document.createElement('td');
+          td.className = 'gcr-acts';
+          const act = (img, title, fn) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'gcr-ibtn';
+            b.title = title;
+            b.style.backgroundImage = `url('/images/general/${img}.png')`;
+            b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
+            td.appendChild(b);
+          };
+          act('edit', 'Edit', () => openCardDialog(r, 'edit'));
+          act('ascend', 'Ascend', () => openCardDialog(r, 'ascend'));
+          act(r.paused ? 'poweroff' : 'poweron', r.paused ? 'Resume' : 'Pause', () => togglePause(r));
+          tr.appendChild(td);
         }
         tbody.appendChild(tr);
       }
@@ -4282,15 +4579,15 @@
       scroll.appendChild(table);
     }
     modal.appendChild(scroll);
+    scroll.scrollTop = keepScroll;
 
-    // ---- Foot ----
+    // ---- Footer ----
     const foot = document.createElement('div');
     foot.className = 'gcr-foot';
-    const activeCount = all.filter(r => !r.paused).length;
+    const hiddenPaused = v.f.status.size === 1 && v.f.status.has('active') ? all.filter(r => r.paused).length : 0;
     const info = document.createElement('span');
-    info.textContent = `${rows.length} shown · ${activeCount} active · ${all.length} total`;
+    info.textContent = `${rows.length} shown` + (hiddenPaused ? ` · ${hiddenPaused} paused hidden` : '') + ` · ${all.length} total`;
     foot.appendChild(info);
-
     if (getInactivePanelMode() === 'Hide') {
       const lh = document.createElement('button');
       lh.className = 'gcr-btn';
@@ -4304,7 +4601,6 @@
       note.textContent = '· hidden entries loaded; "Hide" restores on close';
       foot.appendChild(note);
     }
-
     const openPanels = document.createElement('button');
     openPanels.className = 'gcr-btn';
     openPanels.style.marginLeft = 'auto';
@@ -4313,13 +4609,19 @@
     openPanels.disabled = rows.length === 0;
     openPanels.addEventListener('click', () => openPanelView(rows, filterLabel(activeTab)));
     if (S.rosterPanelView) foot.appendChild(openPanels);
-
     const refresh = document.createElement('button');
     refresh.className = 'gcr-btn';
+    if (!S.rosterPanelView) refresh.style.marginLeft = 'auto';
     refresh.textContent = 'Refresh';
     refresh.addEventListener('click', () => { data = scrapeAll(); render(); });
     foot.appendChild(refresh);
     modal.appendChild(foot);
+
+    if (searchFocused) {
+      const s = modal.querySelector('.gcr-search');
+      s.focus();
+      if (caret !== null) s.setSelectionRange(caret, caret);
+    }
   }
 
   function openModal() {
@@ -4332,6 +4634,12 @@
     modal.className = 'gcr-modal';
     overlay.appendChild(modal);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+    // A click anywhere else in the window closes the Filters panel.
+    modal.addEventListener('click', (e) => {
+      if (!filtersOpen || (e.target.closest && e.target.closest('.gcr-fpanel, .gcr-fbtn'))) return;
+      filtersOpen = false;
+      render();
+    }, true);
     document.body.appendChild(overlay);
     applyOverlayOffset(overlay);
     document.addEventListener('keydown', onModalKey, true);
@@ -4345,7 +4653,11 @@
     document.removeEventListener('keydown', onModalKey, true);
     if (restoreHideMode) { setInactivePanelMode(restoreHideMode); restoreHideMode = null; }
   }
-  function onModalKey(e) { if (e.key === 'Escape') { e.stopPropagation(); closeModal(); } }
+  function onModalKey(e) {
+    if (e.key !== 'Escape') return;
+    e.stopPropagation();
+    if (filtersOpen) { filtersOpen = false; render(); } else closeModal();
+  }
   function toggleModal() { if (overlay) closeModal(); else openModal(); }
 
   // ============================================================
