@@ -2533,10 +2533,10 @@
        ============================================================ */
     .gcr-native .gcr-roster2 { position: relative; }
     .gcr-native .gcr-tool { flex-wrap: wrap; align-items: center; gap: 8px; }
-    .gcr-native .gcr-searchwrap { flex: 1 1 160px; max-width: 320px; position: relative; margin-left: 6px; }
+    .gcr-native .gcr-searchwrap { flex: 1 1 160px; min-width: 0; max-width: 320px; position: relative; margin-left: 6px; }
     .gcr-native .gcr-searchwrap::before { content: '⌕'; position: absolute; left: 10px; top: 50%; transform: translateY(-52%);
       font-size: 16px; color: rgba(30,30,40,0.45); pointer-events: none; }
-    .gcr-native .gcr-search { width: 100%; padding: 6px 10px 6px 28px; border-radius: 16px; border: none; background: #ece5d8;
+    .gcr-native .gcr-search { box-sizing: border-box; display: block; width: 100%; min-width: 0; padding: 6px 10px 6px 28px; border-radius: 16px; border: none; background: #ece5d8;
       color: #1e1e28; font: 600 13px Montserrat, sans-serif; box-shadow: 0 0 4px rgba(0,0,0,0.5); }
     .gcr-native .gcr-search:focus { outline: none; box-shadow: 0 0 7px #aaa; }
     .gcr-native .gcr-fbtn { display: inline-flex; align-items: center; gap: 6px; font: 700 13px Montserrat, sans-serif; padding: 5px 14px;
@@ -2549,8 +2549,9 @@
       background: rgba(219,207,184,0.6); color: #1e1e28; box-shadow: 0 0 4px rgba(0,0,0,0.5); cursor: pointer; }
     .gcr-native .gcr-sortsel option { background: #282d41; color: #ccc; }
     .gcr-native .gcr-sortdir { width: 26px; height: 26px; border-radius: 50%; border: none; padding: 0; display: inline-flex;
-      align-items: center; justify-content: center; font-size: 10px; line-height: 1; background: rgba(219,207,184,0.6); color: #1e1e28;
+      align-items: center; justify-content: center; font-size: 12px; line-height: 1; background: rgba(219,207,184,0.6); color: #1e1e28;
       cursor: pointer; box-shadow: 0 0 4px rgba(0,0,0,0.5); }
+    .gcr-native .gcr-sortdir:hover, .gcr-native .gcr-sortsel:hover { background: #ece5d8; }
     .gcr-native .gcr-tool .gcr-close { margin-left: auto; }
     /* the site's red close button: keep the cross dead centre */
     .gcr-native .gcr-x.gcr-close { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
