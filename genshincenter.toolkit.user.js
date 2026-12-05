@@ -2579,6 +2579,9 @@
     .gcr-native .gcr-opt.icon { width: 34px; height: 30px; padding: 0; }
     .gcr-native .gcr-opt.icon i { width: 20px; height: 20px; background: center / contain no-repeat; }
     .gcr-native .gcr-opt.icon.on { background: #38a6c2; }
+    .gcr-native .gcr-opt.icon.wt { background: rgba(219,207,184,0.55); }
+    .gcr-native .gcr-opt.icon.wt:hover { background: #ece5d8; }
+    .gcr-native .gcr-opt.icon.wt.on { background: #38a6c2; box-shadow: 0 0 0 2px #ece5d8; }
     .gcr-native .gcr-inpanel { margin: 0; }
     .gcr-native .gcr-inpanel .gcr-flabel { display: none; }
     .gcr-native .gcr-inpanel .gcr-matsearch-wrap, .gcr-native .gcr-inpanel .gcr-matsearch { width: 100%; box-sizing: border-box; }
@@ -4276,7 +4279,7 @@
   function optChip(content, on, onClick, title, icon) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'gcr-opt' + (on ? ' on' : '') + (icon ? ' icon' : '');
+    b.className = 'gcr-opt' + (on ? ' on' : '') + (icon ? ' icon' : '') + (icon && icon.includes('/billets/') ? ' wt' : '');
     if (icon) {
       const i = document.createElement('i');
       i.style.backgroundImage = `url('${icon}')`;
