@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.8.1
+// @version      1.8.2
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.8.1';
+  const VERSION = '1.8.2';
 
   // ============================================================
   // 1. Settings
@@ -1991,6 +1991,17 @@
           const item = props.item || {};
           const curT = Array.isArray(props.current.talents) ? props.current.talents : [];
           const desT = (props.desired && Array.isArray(props.desired.talents)) ? props.desired.talents : [];
+          // Constellation +3 talent boosts, as the character card shows them:
+          // abilities[i].const is the constellation that adds 3 levels.
+          // Display only; sorting and materials use the base level.
+          const cons = typeof props.current.constellation === 'number' ? props.current.constellation : 0;
+          const abil = Array.isArray(item.abilities) ? item.abilities : [];
+          const tal = (i) => {
+            const t = pairFromFiber(curT[i], desT[i]);
+            const c = abil[i] && abil[i].const;
+            if (t && typeof c === 'number' && cons >= c) t.boost = 3;
+            return t;
+          };
           row = {
             kind, key, name, imgKey,
             selIndex: (props && typeof props.index === 'number') ? props.index : null,
@@ -2000,11 +2011,7 @@
             constellation: typeof props.current.constellation === 'number' ? props.current.constellation : null,
             obtained: props.current.obtained !== false,
             level: pairFromFiber(props.current.level, props.desired && props.desired.level, props.current.ascension),
-            talents: {
-              attack: pairFromFiber(curT[0], desT[0]),
-              skill: pairFromFiber(curT[1], desT[1]),
-              burst: pairFromFiber(curT[2], desT[2])
-            },
+            talents: { attack: tal(0), skill: tal(1), burst: tal(2) },
             days: Array.isArray(props.domainDays) ? props.domainDays.slice() : [],
             mats: matProgress(props),
             // Ascension materials plus talent materials (books, weekly boss, crown)
@@ -2655,6 +2662,7 @@
     .gcr-native .gcr-mini.wide { width: 100%; height: 6px; }
     .gcr-native .gcr-mini.wide > div { background: linear-gradient(90deg, #38a6c2, #8de3a6); }
     .gcr-native .gcr-tal { display: flex; gap: 4px; }
+    .gcr-boost, .gcr-native .gcr-tal span.gcr-boost { color: rgb(35, 211, 255); }
     .gcr-native .gcr-tal span { padding: 2px 7px; border-radius: 5px; background: rgba(0,0,0,0.3); font-weight: 700; font-size: 12px; white-space: nowrap; color: #ece5d8; }
     .gcr-native .gcr-strip { display: flex; gap: 2px; }
     .gcr-native .gcr-strip span { width: 22px; padding: 3px 0; text-align: center; border-radius: 4px; font-size: 10px; font-weight: 700;
@@ -2795,8 +2803,10 @@
   }
   function talentCell(t) {
     if (!t || t.current === null) return '—';
-    if (t.target === null || t.target === t.current) return String(t.current);
-    return `${t.current}<span class="gcr-arrowto">→</span>${t.target}`;
+    const b = t.boost || 0;
+    const v = (n) => (b ? `<span class="gcr-boost">${n + b}</span>` : String(n));
+    if (t.target === null || t.target === t.current) return v(t.current);
+    return `${v(t.current)}<span class="gcr-arrowto">→</span>${v(t.target)}`;
   }
   function daysCell(days) {
     if (!days || !days.length) return '<span style="opacity:.4">—</span>';
@@ -4848,7 +4858,10 @@
   function talCell(t) {
     const one = (x) => {
       if (!x || x.current === null) return '<span>—</span>';
-      return (x.target === null || x.target === x.current) ? `<span>${x.current}</span>` : `<span>${x.current}<small>→</small>${x.target}</span>`;
+      // Constellation-boosted talents show +3 in the card's blue (display only).
+      const b = x.boost || 0;
+      const c = b ? ' class="gcr-boost" title="Includes +3 from constellations"' : '';
+      return (x.target === null || x.target === x.current) ? `<span${c}>${x.current + b}</span>` : `<span${c}>${x.current + b}<small>→</small>${x.target + b}</span>`;
     };
     return `<div class="gcr-tal" title="Attack / Skill / Burst">${one(t.attack)}${one(t.skill)}${one(t.burst)}</div>`;
   }
