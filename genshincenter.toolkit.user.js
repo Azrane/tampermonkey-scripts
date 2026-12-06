@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.10.0
+// @version      1.11.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.10.0';
+  const VERSION = '1.11.0';
 
   // ============================================================
   // 1. Settings
@@ -2501,7 +2501,7 @@
        React would try to add/remove them from a container they've left. */
     .gcr-pv-host [class*="ItemPanel_pauseButton"],
     .gcr-pv-host [class*="ItemPanel_trashButton"] { display: none !important; }
-    .gcr-pv-host .gc-item-section-badge { pointer-events: none; }
+    .gcr-pv-host [data-gc-sec-btn] { pointer-events: none; }
     .gcr-pv-note { font-size: 12px; opacity: 0.6; }
     .gcr-sel {
       background: rgba(255,255,255,0.1);
@@ -6717,51 +6717,57 @@
       /* Span the full row regardless of whether the parent is grid or flex */
       grid-column: 1 / -1;
       flex-basis: 100%;
-      /* Tint toward the section colour, like a card's rarity gradient */
-      background: linear-gradient(160deg,
-        rgba(40, 44, 62, 0.95) 0%,
-        color-mix(in srgb, var(--sec-color, #888) 30%, rgba(40, 44, 62, 0.95)) 45%,
-        color-mix(in srgb, var(--sec-color, #888) 62%, transparent) 100%);
-      border-radius: 5px;
-      padding: 6px 10px;
+      /* A flat bar tinted 16% toward the section colour */
+      background: color-mix(in srgb, var(--sec-color, #888) 16%, rgb(30, 34, 49));
+      border-radius: 6px 6px 0 0;
+      border-bottom: 1px solid color-mix(in srgb, var(--sec-color, #888) 45%, transparent);
+      padding: 4px 8px 4px 0;
       margin: 0;
-      min-height: 46px;
+      min-height: 38px;
       display: flex;
       align-items: center;
       gap: 8px;
       font-family: 'Montserrat', sans-serif;
       color: #ece5d8;
     }
+    .gc-section-header[data-collapsed="true"] { border-radius: 6px; border-bottom: none; }
     /* Collapse arrow: the site's own (same as the Options panel) */
     .gc-section-toggle {
       cursor: pointer;
       user-select: none;
       flex-shrink: 0;
-      width: 26px; height: 26px;
+      width: 18px; height: 18px;
+      margin-left: 10px;
       background: url("/images/general/wup.png") center / contain no-repeat;
       transition: transform 0.2s;
     }
     .gc-section-header[data-collapsed="true"] .gc-section-toggle { transform: rotate(180deg); }
     .gc-section-name {
-      flex: 1;
+      flex: 0 1 auto;
       min-width: 0;
       cursor: pointer;
-      text-align: center;
-      font-size: 24px;
-      font-weight: 800;
-      letter-spacing: 0.3px;
+      font-size: 15px;
+      font-weight: 700;
       color: #ece5d8;
-      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .gc-section-count {
-      font-size: 13px;
+      flex-shrink: 0;
+      font-size: 11px;
       font-weight: 600;
-      color: rgba(236, 229, 216, 0.75);
+      color: rgba(236, 229, 216, 0.65);
+      background: rgba(0, 0, 0, 0.22);
+      border-radius: 9px;
+      padding: 2px 8px;
       white-space: nowrap;
     }
+    .gc-section-count b { color: #ffb86b; font-weight: 700; }
+    .gc-section-avatars { display: flex; gap: 3px; min-width: 0; overflow: hidden; cursor: pointer; }
+    .gc-section-avatars i { width: 24px; height: 24px; flex: none; border-radius: 50%; background: #2b3047 center / cover no-repeat;
+      border: 1px solid rgba(255, 255, 255, 0.15); }
+    .gc-section-avatars i.p { opacity: 0.4; filter: grayscale(1); }
     /* Generic small button (also used by the export/import dialog) */
     .gc-btn {
       background: rgba(255, 255, 255, 0.08);
@@ -6779,24 +6785,19 @@
     .gc-btn:disabled { opacity: 0.3; cursor: default; }
     .gc-btn:disabled:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.18); }
     .gc-btn-danger:hover { background: rgba(220, 80, 80, 0.35); border-color: rgba(255, 120, 120, 0.6); color: #ffd5d5; }
-    /* Title-bar buttons: round, icon-only, like the site's icon buttons.
-       Flex-centred: line-height alone leaves symbol glyphs ~8px off-centre. */
-    .gc-section-controls { display: flex; gap: 6px; flex-shrink: 0; }
+    /* Title-bar buttons: the pause/resume toggle and ⋯ */
+    .gc-section-controls { display: flex; gap: 6px; flex-shrink: 0; margin-left: auto; }
     .gc-section-header .gc-btn {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 32px; height: 32px; padding: 0;
+      width: 28px; height: 28px; padding: 0;
       border-radius: 50%; border: none;
-      background: rgba(219, 207, 184, 0.6);
-      color: #000;
+      background: rgba(0, 0, 0, 0.25);
+      color: #ece5d8;
       font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", 'Montserrat', sans-serif;
-      font-size: 17px; font-weight: 700; line-height: 1;
-      box-shadow: 0 0 4px rgba(0, 0, 0, 0.5);
+      font-size: 13px; font-weight: 700; line-height: 1;
     }
-    .gc-section-header .gc-btn:hover:not(:disabled) { background: #ece5d8; box-shadow: 0 0 7px #aaa; }
+    .gc-section-header .gc-btn:hover:not(:disabled) { background: rgba(0, 0, 0, 0.45); border: none; }
     .gc-section-header .gc-btn:disabled { opacity: 0.35; }
-    .gc-section-header .gc-btn:disabled:hover { background: rgba(219, 207, 184, 0.6); }
-    .gc-section-header .gc-btn-danger { margin-left: 10px; } /* delete sits apart */
-    .gc-section-header .gc-btn-danger:hover { background: rgb(252, 68, 69); color: #fff; }
     .gc-color-swatch {
       width: 16px; height: 16px;
       border-radius: 3px;
@@ -6805,37 +6806,20 @@
       flex-shrink: 0;
       box-shadow: 0 0 0 1px rgba(0,0,0,0.3);
     }
-    .gc-section-header .gc-color-swatch { width: 14px; height: 14px; border-radius: 50%; }
-    /* Phone: name on top, buttons centred on a second row */
-    @media (max-width: 640px) {
-      .gc-section-header { flex-wrap: wrap; row-gap: 6px; }
-      .gc-section-name { font-size: 20px; }
-      .gc-section-controls { flex-basis: 100%; justify-content: center; }
-      .gc-section-header .gc-btn { width: 34px; height: 34px; }
-    }
 
     /* Space between sections so neighbouring boxes don't touch */
     .gc-has-boxes > [data-gc-section-header] ~ [data-gc-section-header] { margin-top: 14px; }
 
-    /* ---- Unassigned: a plain label, no bar and no box ---- */
+    /* ---- Unassigned: the same bar in grey, no buttons and no box ---- */
     .gc-section-header.gc-unassigned-header {
-      background: none;
-      min-height: 0;
-      padding: 0 4px;
-      margin: 14px 0 -4px;
+      --sec-color: #8a8f9e;
+      background: color-mix(in srgb, #8a8f9e 8%, rgb(30, 34, 49));
+      border: 1px solid rgba(138, 143, 158, 0.45);
+      border-radius: 6px;
+      padding-left: 12px;
+      margin: 14px 0 0;
     }
-    .gc-unassigned-header .gc-section-name {
-      flex: 0 0 auto;
-      cursor: default;
-      text-align: left;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-      text-shadow: none;
-      color: rgba(236, 229, 216, 0.5);
-    }
-    .gc-unassigned-header .gc-section-count { color: rgba(236, 229, 216, 0.4); }
+    .gc-unassigned-header .gc-section-name { cursor: default; }
 
     /* ---- Section box: drawn BEHIND the section's cards ----
        The cards stay direct children of the site's list (React owns them);
@@ -6846,47 +6830,17 @@
       position: absolute;
       z-index: 0;
       pointer-events: none;
-      border-radius: 6px;
-      background: rgba(48, 54, 78, 0.55);
-      border: 1px solid color-mix(in srgb, var(--sec-color, #888) 45%, transparent);
+      border-radius: 7px;
+      /* The body: 8% toward the section colour, framed in it */
+      background: color-mix(in srgb, var(--sec-color, #888) 8%, rgb(30, 34, 49));
+      border: 1.5px solid var(--sec-color, #888);
       box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
     }
 
-    /* ---- Per-card section badge (strip below the name bar); click to move ---- */
-    .gc-item-section-badge {
-      display: block;
-      width: 100%;
-      box-sizing: border-box;
-      font-family: 'Montserrat', sans-serif;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      text-align: center;
-      padding: 4px 8px;
-      margin: 0;
-      background: rgba(30, 34, 49, 0.95);
-      color: rgba(236, 229, 216, 0.85);
-      border: none;
-      border-bottom: 2px solid color-mix(in srgb, var(--badge-sec-color, #888) 70%, transparent);
-      cursor: pointer;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      transition: filter 0.15s, opacity 0.2s;
-      position: relative;
-      z-index: 2;
-    }
-    .gc-item-section-badge::before { content: "\\21C4  "; opacity: 0.6; }
-    .gc-item-section-badge:hover { filter: brightness(1.25); }
-    .gc-item-section-badge.unassigned {
-      color: rgba(236, 229, 216, 0.55);
-      border-bottom: 2px dashed rgba(255, 255, 255, 0.2);
-    }
-    .gc-item-section-badge.unassigned:hover { color: #ece5d8; }
-    .gc-item-section-badge.paused {
-      filter: grayscale(85%);
-      opacity: 0.45;
-    }
+    /* ---- Per-card section button (name bar, right, beside pause) ---- */
+    .gc-sec-btn { left: auto !important; right: 80px; }
+    .gc-sec-dot { width: 14px; height: 14px; margin: auto; border-radius: 50%; background: var(--dot, #8a8f9e);
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.5); position: relative; top: 50%; transform: translateY(-50%); }
     .gc-menu {
       position: absolute;
       background: rgba(22, 32, 58, 0.97);
@@ -6931,7 +6885,17 @@
       gap: 6px;
       padding: 8px;
     }
-    .gc-color-grid .gc-color-swatch { width: 26px; height: 26px; }
+    .gc-color-grid .gc-color-swatch { width: 24px; height: 24px; border-radius: 50%; padding: 0; }
+    .gc-color-grid .gc-color-swatch.on { box-shadow: 0 0 0 2px #fff; }
+    .gc-sec-menu { min-width: 210px; max-height: calc(100vh - 24px); }
+    .gc-sec-namerow { padding: 6px 10px 2px; }
+    .gc-sec-input { width: 100%; box-sizing: border-box; font: 700 13px Montserrat, sans-serif; border: none; border-radius: 4px;
+      background: #ece5d8; color: #1e1e28; padding: 5px 8px; outline: none; }
+    .gc-menu button.gc-danger { color: #ff8a8a; }
+    .gc-menu button.gc-danger.armed { background: rgba(252, 68, 69, 0.85); color: #fff; }
+    .gc-menu-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+    .gc-menu-check { margin-left: auto; color: #38a6c2; }
+    .gc-menu button.gc-menu-dim { color: rgba(236, 229, 216, 0.65); }
     /* --- Panel collapse (Summary / Schedule) --- */
     .gc-cat-toggle { cursor: pointer; user-select: none; }
     .gc-cat-toggle:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -7039,7 +7003,18 @@
     scheduleRender(true);
   }
 
-  function createSectionHeader(sec, itemCount) {
+  // Card portrait (or weapon picture) of an item, for the collapsed preview.
+  function itemPicture(wrapper) {
+    const img = wrapper.querySelector('[class*="ItemPanel_itemImage"] [class*="containedImage"]');
+    return img ? (img.style.backgroundImage || '') : '';
+  }
+  function countText(total, paused) {
+    return `${total} item${total === 1 ? '' : 's'}` + (paused ? ` · <b>${paused} paused</b>` : '');
+  }
+
+  // Title bar: arrow, name, count (+ who's inside when collapsed), one
+  // pause/resume toggle and a ⋯ menu for everything else.
+  function createSectionHeader(sec, groupItems) {
     const h = document.createElement('div');
     h.className = 'gc-section-header';
     h.setAttribute('data-gc-section-header', sec.id);
@@ -7060,16 +7035,6 @@
     toggle.addEventListener('click', toggleCollapse);
     h.appendChild(toggle);
 
-    const swatch = document.createElement('div');
-    swatch.className = 'gc-color-swatch';
-    swatch.style.background = sec.color;
-    swatch.title = 'Change color';
-    swatch.addEventListener('click', (e) => {
-      e.stopPropagation();
-      showColorMenu(e, sec);
-    });
-    h.appendChild(swatch);
-
     const name = document.createElement('div');
     name.className = 'gc-section-name';
     name.textContent = sec.name;
@@ -7077,89 +7042,48 @@
     name.addEventListener('click', toggleCollapse);
     h.appendChild(name);
 
+    const paused = groupItems.filter(it => isItemPaused(it.wrapper)).length;
     const count = document.createElement('span');
     count.className = 'gc-section-count';
-    count.textContent = `${itemCount} item${itemCount === 1 ? '' : 's'}`;
+    count.innerHTML = countText(groupItems.length, paused);
     h.appendChild(count);
+
+    if (sec.collapsed && groupItems.length) {
+      const av = document.createElement('span');
+      av.className = 'gc-section-avatars';
+      av.addEventListener('click', toggleCollapse);
+      for (const it of groupItems) {
+        const i = document.createElement('i');
+        i.setAttribute('data-gc-av', it.key);
+        i.title = it.name;
+        i.style.backgroundImage = itemPicture(it.wrapper);
+        if (isItemPaused(it.wrapper)) i.className = 'p';
+        av.appendChild(i);
+      }
+      h.appendChild(av);
+    }
 
     const controls = document.createElement('div');
     controls.className = 'gc-section-controls';
-
-    const idx = state.sections.findIndex(s => s.id === sec.id);
-
-    const upBtn = document.createElement('button');
-    upBtn.className = 'gc-btn';
-    upBtn.textContent = '▲';
-    upBtn.title = 'Move section up';
-    upBtn.disabled = idx <= 0;
-    upBtn.addEventListener('click', (e) => {
+    const anyActive = groupItems.length > paused;
+    const pr = document.createElement('button');
+    pr.type = 'button';
+    pr.className = 'gc-btn gc-sec-pause';
+    pr.textContent = anyActive ? '⏸' : '▶';
+    pr.title = anyActive ? 'Pause everything in this section' : 'Resume everything in this section';
+    pr.disabled = !groupItems.length;
+    pr.addEventListener('click', (e) => {
       e.stopPropagation();
-      moveSection(sec.id, -1);
+      toggleSectionPause(sec.id, pr.textContent === '⏸');
     });
-    controls.appendChild(upBtn);
-
-    const downBtn = document.createElement('button');
-    downBtn.className = 'gc-btn';
-    downBtn.textContent = '▼';
-    downBtn.title = 'Move section down';
-    downBtn.disabled = idx >= state.sections.length - 1;
-    downBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      moveSection(sec.id, 1);
-    });
-    controls.appendChild(downBtn);
-
-    const pauseBtn = document.createElement('button');
-    pauseBtn.className = 'gc-btn';
-    pauseBtn.textContent = '⏸';
-    pauseBtn.title = 'Pause all active items in this section';
-    pauseBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleSectionPause(sec.id, true);
-    });
-    controls.appendChild(pauseBtn);
-
-    const resumeBtn = document.createElement('button');
-    resumeBtn.className = 'gc-btn';
-    resumeBtn.textContent = '▶';
-    resumeBtn.title = 'Resume all paused items in this section';
-    resumeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleSectionPause(sec.id, false);
-    });
-    controls.appendChild(resumeBtn);
-
-    const renameBtn = document.createElement('button');
-    renameBtn.className = 'gc-btn';
-    renameBtn.textContent = '✎';
-    renameBtn.title = 'Rename section';
-    renameBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const newName = prompt('Rename section:', sec.name);
-      if (newName && newName.trim()) {
-        sec.name = newName.trim();
-        saveState();
-        scheduleRender(true);
-      }
-    });
-    controls.appendChild(renameBtn);
-
-    const delBtn = document.createElement('button');
-    delBtn.className = 'gc-btn gc-btn-danger';
-    delBtn.textContent = '✕';
-    delBtn.title = 'Delete section (items become unassigned)';
-    delBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (!confirm(`Delete section "${sec.name}"? Items will become unassigned.`)) return;
-      state.sections = state.sections.filter(s => s.id !== sec.id);
-      for (const k in state.assignments) {
-        if (state.assignments[k] === sec.id) delete state.assignments[k];
-      }
-      saveState();
-      scheduleRender(true);
-    });
-    controls.appendChild(delBtn);
-
+    controls.appendChild(pr);
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'gc-btn gc-sec-more';
+    more.textContent = '⋯';
+    more.title = 'Rename, colour, move, pause, delete';
+    more.addEventListener('click', (e) => { e.stopPropagation(); showSectionMenu(e, sec); });
+    controls.appendChild(more);
     h.appendChild(controls);
     return h;
   }
@@ -7183,17 +7107,104 @@
     return h;
   }
 
-  function handleAddSection() {
-    const name = prompt('Section name:', `Section ${state.sections.length + 1}`);
-    if (!name || !name.trim()) return;
-    state.sections.push({
-      id: genId(),
-      name: name.trim(),
-      color: pickColor(),
-      collapsed: false
+  // The section's ⋯ menu: name box, colours, move, pause/resume, delete.
+  // Delete asks for a second click inside the menu (no browser pop-ups).
+  function showSectionMenu(e, sec, focusName) {
+    closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'gc-menu gc-sec-menu';
+    const anchor = e.currentTarget;
+    const rename = () => {
+      const v = input.value.trim();
+      if (v && v !== sec.name) { sec.name = v; saveState(); scheduleRender(true); }
+    };
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.maxLength = 40;
+    input.value = sec.name;
+    input.className = 'gc-sec-input';
+    input.setAttribute('aria-label', 'Section name');
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); rename(); closeMenu(); }
     });
+    input.addEventListener('change', rename);
+    const nameRow = document.createElement('div');
+    nameRow.className = 'gc-sec-namerow';
+    nameRow.appendChild(input);
+    menu.appendChild(nameRow);
+
+    const grid = document.createElement('div');
+    grid.className = 'gc-color-grid';
+    for (const color of DEFAULT_COLORS) {
+      const sw = document.createElement('button');
+      sw.type = 'button';
+      sw.className = 'gc-color-swatch' + (color === sec.color ? ' on' : '');
+      sw.style.background = color;
+      sw.title = 'Use this colour';
+      sw.addEventListener('click', () => { rename(); closeMenu(); sec.color = color; saveState(); scheduleRender(true); });
+      grid.appendChild(sw);
+    }
+    menu.appendChild(grid);
+
+    const sep = () => { const d = document.createElement('div'); d.className = 'gc-menu-sep'; menu.appendChild(d); };
+    const item = (label, fn, disabled, cls2) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.disabled = !!disabled;
+      if (cls2) b.className = cls2;
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); fn(b); });
+      menu.appendChild(b);
+      return b;
+    };
+    const idx = state.sections.findIndex(x => x.id === sec.id);
+    sep();
+    item('▲ Move up', () => { rename(); closeMenu(); moveSection(sec.id, -1); }, idx <= 0);
+    item('▼ Move down', () => { rename(); closeMenu(); moveSection(sec.id, 1); }, idx >= state.sections.length - 1);
+    sep();
+    item('⏸ Pause all', () => { rename(); closeMenu(); toggleSectionPause(sec.id, true); });
+    item('▶ Resume all', () => { rename(); closeMenu(); toggleSectionPause(sec.id, false); });
+    sep();
+    let armed = false;
+    item('✕ Delete section', (b) => {
+      if (!armed) {
+        armed = true;
+        b.textContent = '✕ Click again to delete';
+        b.classList.add('armed');
+        b.title = 'Its cards become unassigned';
+        return;
+      }
+      closeMenu();
+      state.sections = state.sections.filter(x => x.id !== sec.id);
+      for (const k in state.assignments) {
+        if (state.assignments[k] === sec.id) delete state.assignments[k];
+      }
+      saveState();
+      scheduleRender(true);
+    }, false, 'gc-danger');
+
+    openMenu(menu, { currentTarget: anchor });
+    // Open towards the left, under the ⋯ button.
+    requestAnimationFrame(() => {
+      const r = anchor.getBoundingClientRect();
+      const mr = menu.getBoundingClientRect();
+      menu.style.left = Math.max(8, r.right - mr.width) + window.scrollX + 'px';
+      if (focusName) { input.focus(); input.select(); }
+    });
+  }
+
+  // "+ Section": add it straight away and open its menu with the name
+  // selected, so typing renames it.
+  function handleAddSection() {
+    const sec = { id: genId(), name: `Section ${state.sections.length + 1}`, color: pickColor(), collapsed: false };
+    state.sections.push(sec);
     saveState();
-    scheduleRender(true);
+    reorderAndRender();
+    const h = document.querySelector(`[data-gc-section-header="${CSS.escape(sec.id)}"]`);
+    const more = h && h.querySelector('.gc-sec-more');
+    if (!more) return;
+    h.scrollIntoView({ block: 'center' });
+    showSectionMenu({ currentTarget: more }, sec, true);
   }
 
   // ---------- Tools: export / import / collapse / expand ----------
@@ -7810,72 +7821,61 @@
   }, 1500);
 
   // ---------- Per-item badge ----------
+  // A round button on the card's name bar (right side, beside pause) with
+  // the section's colour; click to move the card. Built from a copy of the
+  // card's own Ascend/Edit button so it looks and hides like the others.
   function ensureItemBadge(itemInfo) {
     const { wrapper, key } = itemInfo;
-    // Insert into the inner ItemPanel_item container, right after the nameBar.
-    const inner = wrapper.querySelector('[class*="ItemPanel_item"]:not([class*="ItemPanel_itemWrapper"]):not([class*="ItemPanel_itemName"]):not([class*="ItemPanel_itemContent"]):not([class*="ItemPanel_itemImage"]):not([class*="ItemPanel_itemList"])')
-      || wrapper.querySelector('[class*="ItemPanel_nameBar"]')?.parentElement
-      || wrapper;
-    const nameBar = inner.querySelector(':scope > [class*="ItemPanel_nameBar"]');
-
-    let badge = inner.querySelector(':scope > .gc-item-section-badge');
-    if (!badge) {
-      badge = document.createElement('div');
-      badge.className = 'gc-item-section-badge';
-      badge.addEventListener('click', (e) => {
+    const proto = wrapper.querySelector('[class*="ItemPanel_ascendButton"]') || wrapper.querySelector('[class*="ItemPanel_editButton"]');
+    let btn = wrapper.querySelector('[data-gc-sec-btn]');
+    if (!btn && proto) {
+      btn = proto.cloneNode(true);
+      btn.className = proto.className.replace(/\S*(ascendButton|editButton)\S*/g, '').trim() + ' gc-sec-btn';
+      btn.setAttribute('data-gc-sec-btn', '1');
+      const img = btn.querySelector('.containedImage');
+      if (img) img.outerHTML = '<div class="gc-sec-dot"></div>';
+      const b = btn.querySelector('button') || btn;
+      b.addEventListener('click', (e) => {
         e.stopPropagation();
-        // Read the key at click time — keys on a wrapper can be reassigned
-        // by identifyItems() (e.g. duplicate renumbering after a deletion),
-        // so a key captured at badge-creation time may be stale.
+        // Read the key at click time: identifyItems() can renumber keys.
         const w = e.currentTarget.closest('[class*="ItemPanel_itemWrapper"]');
         const liveKey = w && w.getAttribute(ITEM_KEY_ATTR);
-        if (!liveKey) {
-          console.warn('[gc-sections] badge click: no live key on wrapper');
-          return;
-        }
-        showSectionPickerMenu(e, liveKey);
+        if (liveKey) showSectionPickerMenu(e, liveKey);
       });
-      if (nameBar && nameBar.nextSibling) {
-        inner.insertBefore(badge, nameBar.nextSibling);
-      } else if (nameBar) {
-        inner.appendChild(badge);
-      } else {
-        // Fallback: prepend to wrapper
-        wrapper.insertBefore(badge, wrapper.firstChild);
-      }
+      proto.parentElement.appendChild(btn);
     }
-
     const secId = state.assignments[key];
     const sec = secId ? getSectionById(secId) : null;
-    if (sec) {
-      badge.textContent = sec.name;
-      badge.classList.remove('unassigned');
-      badge.style.setProperty('--badge-sec-color', sec.color);
-      wrapper.setAttribute(SECTION_DATA_ATTR, sec.id);
-    } else {
-      badge.textContent = '+ Add to Section';
-      badge.classList.add('unassigned');
-      badge.style.removeProperty('--badge-sec-color');
-      wrapper.removeAttribute(SECTION_DATA_ATTR);
+    if (sec) wrapper.setAttribute(SECTION_DATA_ATTR, sec.id); else wrapper.removeAttribute(SECTION_DATA_ATTR);
+    if (btn) {
+      btn.style.setProperty('--dot', sec ? sec.color : '#8a8f9e');
+      btn.title = sec ? `Section: ${sec.name} (click to move)` : 'No section (click to add)';
     }
-
-    // Reflect current pause state immediately
-    badge.classList.toggle('paused', isItemPaused(wrapper));
   }
 
-  // Lightweight background poll: updates the .paused class on badges
-  // without touching DOM order. Catches state changes from the user
-  // clicking individual pause buttons, since the MutationObserver
-  // intentionally ignores opacity/style changes.
+  // Keep pause state on the title bars current (count, toggle, preview),
+  // since a card's own pause button doesn't re-render the sections.
   function updateBadgePausedStates() {
-    const wrappers = document.querySelectorAll('[class*="ItemPanel_itemWrapper"]');
-    for (const w of wrappers) {
-      const badge = w.querySelector(':scope [class*="ItemPanel_item"] > .gc-item-section-badge')
-        || w.querySelector(':scope > .gc-item-section-badge');
-      if (!badge) continue;
-      const paused = isItemPaused(w);
-      if (badge.classList.contains('paused') !== paused) {
-        badge.classList.toggle('paused', paused);
+    const byKey = buildKeyWrapperMap();
+    for (const h of document.querySelectorAll('[data-gc-section-header]')) {
+      const id = h.getAttribute('data-gc-section-header');
+      let total = 0, paused = 0;
+      for (const [k, w] of byKey) {
+        if (state.assignments[k] !== id) continue;
+        total++;
+        const p = isItemPaused(w);
+        if (p) paused++;
+        const av = h.querySelector(`[data-gc-av="${CSS.escape(k)}"]`);
+        if (av && av.classList.contains('p') !== p) av.classList.toggle('p', p);
+      }
+      const c = h.querySelector('.gc-section-count');
+      const txt = countText(total, paused);
+      if (c && c.innerHTML !== txt) c.innerHTML = txt;
+      const pr = h.querySelector('.gc-sec-pause');
+      const want = total > paused ? '⏸' : '▶';
+      if (pr && pr.textContent !== want) {
+        pr.textContent = want;
+        pr.title = want === '⏸' ? 'Pause everything in this section' : 'Resume everything in this section';
       }
     }
   }
@@ -8074,7 +8074,7 @@
 
     for (const sec of state.sections) {
       const groupItems = groups.get(sec.id) || [];
-      fragment.appendChild(createSectionHeader(sec, groupItems.length));
+      fragment.appendChild(createSectionHeader(sec, groupItems));
       for (const it of groupItems) {
         it.slot.style.display = sec.collapsed ? 'none' : '';
         fragment.appendChild(it.slot);
@@ -8380,71 +8380,39 @@
     closeMenu();
     const menu = document.createElement('div');
     menu.className = 'gc-menu';
-
-    const noneBtn = document.createElement('button');
-    noneBtn.textContent = '(No section)';
-    noneBtn.addEventListener('click', () => {
+    const cur = state.assignments[itemKey];
+    const pick = (id) => {
       closeMenu();
-      delete state.assignments[itemKey];
+      if (id) state.assignments[itemKey] = id; else delete state.assignments[itemKey];
       saveState();
       scheduleRender(true);
-    });
-    menu.appendChild(noneBtn);
-
-    if (state.sections.length > 0) {
-      const sep = document.createElement('div');
-      sep.className = 'gc-menu-sep';
-      menu.appendChild(sep);
-      for (const sec of state.sections) {
-        const btn = document.createElement('button');
-        const sw = document.createElement('span');
-        sw.className = 'gc-color-swatch';
-        sw.style.background = sec.color;
-        sw.style.width = '12px';
-        sw.style.height = '12px';
-        btn.appendChild(sw);
-        btn.appendChild(document.createTextNode(sec.name));
-        btn.addEventListener('click', () => {
-          closeMenu();
-          state.assignments[itemKey] = sec.id;
-          saveState();
-          scheduleRender(true);
-        });
-        menu.appendChild(btn);
-      }
-    } else {
-      const sep = document.createElement('div');
-      sep.className = 'gc-menu-sep';
-      menu.appendChild(sep);
+    };
+    for (const sec of state.sections) {
+      const btn = document.createElement('button');
+      const dot = document.createElement('i');
+      dot.className = 'gc-menu-dot';
+      dot.style.background = sec.color;
+      btn.appendChild(dot);
+      btn.appendChild(document.createTextNode(sec.name));
+      if (sec.id === cur) { const ck = document.createElement('b'); ck.className = 'gc-menu-check'; ck.textContent = '✓'; btn.appendChild(ck); }
+      btn.addEventListener('click', () => pick(sec.id));
+      menu.appendChild(btn);
+    }
+    if (!state.sections.length) {
       const note = document.createElement('button');
-      note.textContent = 'No sections yet — create one first';
+      note.textContent = 'No sections yet: use + Section first';
       note.disabled = true;
       menu.appendChild(note);
     }
-
-    openMenu(menu, e);
-  }
-
-  function showColorMenu(e, sec) {
-    closeMenu();
-    const menu = document.createElement('div');
-    menu.className = 'gc-menu';
-    const grid = document.createElement('div');
-    grid.className = 'gc-color-grid';
-    for (const color of DEFAULT_COLORS) {
-      const sw = document.createElement('div');
-      sw.className = 'gc-color-swatch';
-      sw.style.background = color;
-      if (color === sec.color) sw.style.boxShadow = '0 0 0 2px #333';
-      sw.addEventListener('click', () => {
-        closeMenu();
-        sec.color = color;
-        saveState();
-        scheduleRender(true);
-      });
-      grid.appendChild(sw);
-    }
-    menu.appendChild(grid);
+    const sep = document.createElement('div');
+    sep.className = 'gc-menu-sep';
+    menu.appendChild(sep);
+    const none = document.createElement('button');
+    none.className = 'gc-menu-dim';
+    none.textContent = 'No section';
+    if (!cur) { const ck = document.createElement('b'); ck.className = 'gc-menu-check'; ck.textContent = '✓'; none.appendChild(ck); }
+    none.addEventListener('click', () => pick(null));
+    menu.appendChild(none);
     openMenu(menu, e);
   }
 
@@ -8483,7 +8451,7 @@
           node.matches('[data-gc-master-resume-icon-btn]') ||
           node.matches('[data-gc-tools-btn]') ||
           node.matches('[data-gc-tools-icon-btn]') ||
-          node.matches('.gc-item-section-badge') ||
+          node.matches('[data-gc-sec-btn]') ||
           node.matches('.gc-menu')
         )) continue;
         if (node.matches && node.matches('[class*="Farm_itemList"]')) return true;
