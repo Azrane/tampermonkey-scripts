@@ -2365,7 +2365,9 @@
       box-shadow: 0 0 12px rgba(0,0,0,0.8); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
     .gcc-head { padding: 10px 14px; text-align: center;
       background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
-    .gcc-head h2 { margin: 0; font-size: 21px; font-weight: 800; color: #ece5d8; text-shadow: 0 1px 3px rgba(0,0,0,0.6); }
+    .gcc-head h2 { margin: 0; font-size: 21px; font-weight: 800; color: #ece5d8; text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+      display: inline-flex; align-items: center; gap: 8px; }
+    .gcc-alch { width: 24px; height: 24px; background: url("/images/general/alchemy.png") center / contain no-repeat; }
     .gcc-body { overflow: auto; padding: 10px 14px; }
     .gcc-blurb, .gcc-hint { font-size: 12px; color: rgba(236,229,216,0.6); text-align: center; margin: 0 0 6px; }
     .gcc-sec { padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.07); }
@@ -4539,7 +4541,7 @@
     root.className = 'gcc-root';
     root.innerHTML = `<div class="gcc-win"><div class="gcc-head"><h2></h2></div><div class="gcc-body"></div>
       <div class="gcc-foot"></div></div>`;
-    root.querySelector('h2').textContent = `⚗ Craft for ${plan.name || 'this entry'}`;
+    root.querySelector('h2').innerHTML = `<i class="gcc-alch"></i>Craft for ${escapeHtml(plan.name || 'this entry')}`;
     const foot = root.querySelector('.gcc-foot');
     const btn = (color, icon, title, fn) => {
       const b = document.createElement('button');
