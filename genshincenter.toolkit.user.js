@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.9.1
+// @version      1.10.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.9.1';
+  const VERSION = '1.10.0';
 
   // ============================================================
   // 1. Settings
@@ -5423,6 +5423,10 @@
     { key: 'circlet', label: 'Circlet', mains: ['CRIT Rate', 'CRIT DMG', 'ATK%', 'HP%', 'DEF%', 'Elemental Mastery', 'Healing Bonus'] }
   ];
   const MAIN_SLOTS = SLOTS.filter(s => !s.fixed);
+  // Short stat names for chips and the card panel; full names on hover.
+  const SHORT = { 'CRIT Rate': 'CR', 'CRIT DMG': 'CD', 'Elemental Mastery': 'EM', 'Energy Recharge': 'ER',
+    'Healing Bonus': 'Heal', 'Physical DMG': 'Phys' };
+  const short = (v) => SHORT[v] || String(v).replace(/ DMG$/, '');
 
   const SUBSTATS = [
     'CRIT Rate', 'CRIT DMG', 'ATK%', 'HP%', 'DEF%',
@@ -5684,16 +5688,22 @@
       border-bottom: 1px solid rgba(0,0,0,0.25);
     }
     .gc-art-body.gc-art-hidden { display: none; }
-    .gc-art-set { font-weight: 700; margin-bottom: 4px; color: #ffd7a0; }
-    .gc-art-slot { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; border-top: 1px solid rgba(255,255,255,0.06); }
-    .gc-art-check { width: 16px; text-align: center; flex-shrink: 0; cursor: pointer; background: none; border: none; padding: 0; font-size: 12px; }
-    .gc-art-check.done { color: #7ddc7d; }
-    .gc-art-check.notdone { color: rgba(255,255,255,0.35); }
-    .gc-art-check:hover { filter: brightness(1.4); }
-    .gc-art-slot-label { width: 48px; flex-shrink: 0; font-weight: 700; opacity: 0.85; }
-    .gc-art-slot-main { flex: 1; color: #cfe4ff; }
-    .gc-art-subs { margin-top: 4px; opacity: 0.8; }
-    .gc-art-subs b { font-weight: 700; opacity: 0.85; }
+    .gc-art-set { font-weight: 700; margin-bottom: 5px; color: #ffd7a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gc-art-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+    .gc-art-tile { display: block; border-radius: 5px; background: rgba(0,0,0,0.3); padding: 4px 2px 5px; text-align: center;
+      border: 1px solid transparent; font-family: inherit; color: inherit; min-width: 0; }
+    button.gc-art-tile { cursor: pointer; }
+    button.gc-art-tile:hover { filter: brightness(1.25); }
+    .gc-art-tile.done { background: rgba(20,167,108,0.22); border-color: rgba(20,167,108,0.6); }
+    .gc-art-tile .n { display: flex; align-items: center; justify-content: center; gap: 3px; font: 700 10px Montserrat, sans-serif; color: rgba(236,229,216,0.6); }
+    .gc-art-tile .n b { display: inline-block; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%;
+      border: 1.5px solid rgba(236,229,216,0.35); font-size: 8px; line-height: 9px; color: transparent; }
+    .gc-art-tile.done .n b { background: #14a76c; border-color: #14a76c; color: #fff; }
+    .gc-art-tile .m { display: block; margin-top: 2px; font: 700 11px Montserrat, sans-serif; color: #cfe4ff;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gc-art-tile .m small { display: block; font: 600 9px Montserrat, sans-serif; color: rgba(207,228,255,0.6); }
+    .gc-art-subs { margin-top: 6px; opacity: 0.85; }
+    .gc-art-subs b { color: #ffd780; margin-right: 3px; }
     .gc-art-empty { opacity: 0.5; font-style: italic; }
     .gc-art-notes { margin-top: 4px; opacity: 0.7; font-style: italic; white-space: pre-wrap; }
 
@@ -5701,20 +5711,7 @@
     .gca-root { position: fixed; inset: 0; z-index: 10000; font-family: Montserrat, Helvetica, Arial, sans-serif; color: #ccc; font-size: 16px; }
     .gca-root * { box-sizing: border-box; }
     .gca-root p, .gca-root h3 { margin: 0; }
-    .gca-win { display: flex; position: fixed; inset: 0; justify-content: center; background-color: rgba(10,10,20,0.96); }
-    .gca-modal {
-      position: fixed; top: 50%; transform: translateY(-50%); display: grid; grid-template-rows: auto 1fr auto;
-      max-height: 95%; max-width: 96vw; width: 400px; background-color: #1e2231; border-radius: 5px; overflow: hidden;
-    }
-    .gca-title { font-size: 22px; color: #ccc; text-align: center; padding: 10px; font-weight: 800; border-radius: 5px 5px 0 0; }
-    .gca-content {
-      display: flex; flex-direction: column; align-items: center; padding: 2px 14px; overflow-y: auto; max-width: none;
-      box-shadow: inset 0 89px 11px -90px rgba(0,0,0,0.75), inset 0 -89px 11px -90px rgba(0,0,0,0.75);
-    }
-    .gca-section { position: relative; display: flex; flex-direction: column; align-items: center; padding-bottom: 12px; width: 100%; flex-shrink: 0; }
-    .gca-section + .gca-section { border-top: 1px solid rgba(255,255,255,0.2); }
-    .gca-sname { padding: 10px 10px 6px; }
-    .gca-sname p { text-align: center; font-weight: 600; font-size: 18px; color: #ffd780; }
+    .gca-root { display: flex; align-items: center; justify-content: center; background: rgba(10,10,20,0.85); }
     .gca-btns { display: flex; width: 100%; justify-content: space-evenly; padding: 10px 0; }
     .gca-row { display: flex; gap: 6px; width: 100%; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
     .gca-hint { font-size: 12px; opacity: 0.6; text-align: center; margin-top: 4px; }
@@ -5742,47 +5739,67 @@
     .gca-search { margin: 8px; padding: 6px 10px; border-radius: 3px; border: none; background: #ece5d8; color: #1e1e28; font: 600 15px Montserrat, sans-serif; outline: none; }
     .gca-search:focus { box-shadow: 0 0 7px #aaa; }
 
-    .gca-pill {
-      background: rgba(219,207,184,0.6); color: #1e1e28; border: none; border-radius: 40px; padding: 5px 14px;
-      font: 700 13px Montserrat, sans-serif; cursor: pointer; box-shadow: 0 0 4px rgba(0,0,0,0.6);
-    }
-    .gca-pill:hover { filter: brightness(1.15); }
-    .gca-pill.gca-on { background: #ece5d8; box-shadow: 0 0 7px rgba(236,230,217,0.7); }
-    .gca-pill.gca-danger { background: rgba(252,68,69,0.85); color: #fff; }
-
-    .gca-input, .gca-textarea {
-      width: 100%; background: #ece5d8; color: #1e1e28; border: none; border-radius: 3px; outline: none;
-      font-family: Montserrat, sans-serif;
-    }
-    .gca-input { padding: 6px 10px; font-size: 16px; font-weight: 800; text-align: center; }
-    .gca-textarea { padding: 8px 10px; font-size: 14px; font-weight: 600; min-height: 64px; resize: vertical; }
-    .gca-input:focus, .gca-textarea:focus { box-shadow: 0 0 7px #aaa; }
-
-    .gca-slot { width: 100%; margin: 4px 0 6px; }
-    .gca-slot > h3 { font-size: 15px; font-weight: 600; margin-bottom: 3px; }
-    .gca-slot > h3 span { font-weight: 400; opacity: 0.6; font-size: 13px; }
-    .gca-rank {
-      display: flex; align-items: center; gap: 4px; width: 100%; background: rgba(0,0,0,0.28); border-radius: 4px;
-      padding: 3px 4px 3px 8px; margin: 3px 0; font-weight: 600; font-size: 14px;
-    }
-    .gca-rank .gca-n { color: #ffd780; width: 18px; flex-shrink: 0; }
-    .gca-rank .gca-l { flex: 1; min-width: 0; }
-    .gca-ib { background: none; border: none; color: #ccc; cursor: pointer; font-size: 12px; padding: 3px 6px; border-radius: 3px; line-height: 1; }
-    .gca-ib:hover:not([disabled]) { background: rgba(255,255,255,0.14); }
-    .gca-ib[disabled] { opacity: 0.25; cursor: default; }
-
-    .gca-cb { display: flex; align-items: center; width: 100%; cursor: pointer; }
-    .gca-cb button {
-      width: 25px; height: 25px; flex-shrink: 0; background-color: rgba(0,0,0,0.4); margin-right: 10px; padding: 0;
-      border: 1px solid rgba(56,166,194,0.4); border-radius: 3px; box-shadow: inset 0 0 4px rgba(0,0,0,0.8); cursor: pointer;
-    }
-    .gca-cb button svg { width: 25px; height: 25px; display: block; }
-    .gca-cb button path { stroke: #38a6c2; stroke-width: 6; fill: none; transform: scale(1.3); transform-origin: 50% 50%; }
-    .gca-cb h3 { font-weight: 600; font-size: 15px; }
-    .gca-done { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; width: 100%; }
-
     .gca-cbtn { position: relative; display: flex; align-items: center; justify-content: center; height: 44px; width: 44px; border-radius: 100%; background-color: rgba(219,207,184,0.6); border: none; padding: 0; cursor: pointer; }
     .gca-cbtn .gca-cimg { width: 30px; height: 30px; z-index: 1; pointer-events: none; }
+    .gca-ib { background: none; border: none; color: #ccc; cursor: pointer; font-size: 12px; padding: 3px 6px; border-radius: 3px; line-height: 1; }
+    .gca-ib:hover { background: rgba(255,255,255,0.14); }
+
+    /* ---- compact editor ---- */
+    .gca2-win { width: min(540px, calc(100vw - 16px)); max-height: calc(100vh - 16px); display: flex; flex-direction: column;
+      background: #1e2231; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.9); border: 1px solid rgba(255,255,255,0.08); overflow: hidden; color: #ece5d8; }
+    .gca2-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; font-weight: 800; font-size: 18px; color: #ece5d8; text-shadow: 0 1px 2px #000; flex: none; }
+    .gca2-head small { font-size: 12px; font-weight: 700; opacity: 0.85; }
+    .gca2-body { padding: 10px 12px 4px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+    .gca2-win .gca-btns { padding: 8px 0 10px; flex: none; }
+    .gca2-builds { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .gca2-chip { font: 600 12px Montserrat, sans-serif; padding: 4px 10px; border-radius: 14px; border: 1px solid rgba(56,166,194,0.5);
+      background: rgba(0,0,0,0.25); color: #ccc; cursor: pointer; white-space: nowrap; }
+    .gca2-chip.on { background: #38a6c2; color: #000; border-color: #38a6c2; }
+    .gca2-chip.add { border-style: dashed; }
+    .gca2-star { color: #ffd780; margin-right: 3px; }
+    .gca2-chip.on .gca2-star { color: #000; }
+    .gca2-tools { margin-left: auto; display: flex; gap: 4px; }
+    .gca2-ib { min-width: 26px; height: 26px; border-radius: 13px; border: none; background: rgba(219,207,184,0.18); color: #ece5d8;
+      font: 700 12px Montserrat, sans-serif; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0 6px; }
+    .gca2-ib:hover { background: rgba(219,207,184,0.35); }
+    .gca2-ib.armed { background: rgba(252,68,69,0.9); color: #fff; }
+    .gca2-name { display: flex; gap: 8px; align-items: center; }
+    .gca2-input { flex: 1; min-width: 0; font: 700 14px Montserrat, sans-serif; border: none; border-radius: 4px; background: #ece5d8; color: #1e1e28; padding: 5px 8px; outline: none; }
+    .gca2-oncard { display: flex; align-items: center; gap: 5px; white-space: nowrap; background: none; border: none; cursor: pointer;
+      font: 600 11px Montserrat, sans-serif; color: rgba(236,229,216,0.75); padding: 0; }
+    .gca2-oncard b { display: inline-block; width: 15px; height: 15px; box-sizing: border-box; border-radius: 3px; border: 1px solid rgba(56,166,194,0.6);
+      background: rgba(0,0,0,0.4); color: #000; font-size: 11px; line-height: 13px; text-align: center; }
+    .gca2-oncard.on b { background: #38a6c2; border-color: #38a6c2; }
+    .gca2-sec { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 6px 8px; align-items: center; padding: 8px; border-radius: 6px; background: rgba(0,0,0,0.22); }
+    .gca2-lbl { font: 700 12px Montserrat, sans-serif; color: #ffd780; text-shadow: 0 1px 1px #000; }
+    .gca2-set { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+    .gca2-seg { display: inline-flex; border-radius: 12px; overflow: hidden; border: 1px solid rgba(56,166,194,0.5); flex: none; }
+    .gca2-seg button { padding: 3px 9px; font: 600 12px Montserrat, sans-serif; color: #ccc; background: none; border: none; cursor: pointer; }
+    .gca2-seg button.on { background: #38a6c2; color: #000; }
+    .gca2-pick { flex: 1 1 150px; min-width: 150px; display: flex; align-items: center; gap: 2px; }
+    .gca2-pick .gca-select { font-size: 13px; min-height: 26px; line-height: 18px; padding: 4px 30px 4px 12px; }
+    .gca2-pick .gca-select::after { border-width: 6px; right: 10px; }
+    .gca2-slot { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .gca2-tick { flex: none; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(236,229,216,0.35);
+      background: none; display: flex; align-items: center; justify-content: center; font-size: 12px; color: transparent; cursor: pointer; padding: 0; }
+    .gca2-tick.done { background: #14a76c; border-color: #14a76c; color: #fff; }
+    .gca2-slotname { font: 700 12px Montserrat, sans-serif; }
+    .gca2-opts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+    .gca2-o { position: relative; font: 600 11px Montserrat, sans-serif; padding: 3px 8px; border-radius: 11px; border: none;
+      background: rgba(255,255,255,0.07); color: rgba(236,229,216,0.7); cursor: pointer; white-space: nowrap; }
+    .gca2-o:hover { background: rgba(255,255,255,0.14); }
+    .gca2-o.sel { background: #ece5d8; color: #1e1e28; font-weight: 700; padding-left: 20px; }
+    .gca2-o.sel i { position: absolute; left: 3px; top: 50%; transform: translateY(-50%); width: 14px; height: 14px; border-radius: 50%;
+      background: #38a6c2; color: #000; font: 700 9px/14px Montserrat, sans-serif; font-style: normal; text-align: center; }
+    .gca2-o.grab { cursor: grab; touch-action: none; user-select: none; }
+    .gca2-o.drag { z-index: 2; cursor: grabbing; box-shadow: 0 2px 8px rgba(0,0,0,0.7); pointer-events: none; }
+    .gca2-o.over { box-shadow: 0 0 0 2px #ffd780; }
+    .gca2-o.fixed { background: none; color: rgba(236,229,216,0.55); padding-left: 0; cursor: default; }
+    .gca2-o.more { background: none; border: 1px dashed rgba(236,229,216,0.3); }
+    .gca2-hint { grid-column: 2; font: 600 10px Montserrat, sans-serif; color: rgba(236,229,216,0.45); margin-top: -3px; }
+    .gca2-body > .gca2-hint { text-align: center; }
+    .gca2-notes { width: 100%; box-sizing: border-box; font: 600 12px Montserrat, sans-serif; border: none; border-radius: 4px; outline: none;
+      background: rgba(236,229,216,0.9); color: #1e1e28; padding: 5px 8px; resize: vertical; min-height: 28px; flex: none; }
   `;
   const styleEl = document.createElement('style');
   styleEl.textContent = css;
@@ -5876,27 +5893,29 @@
     setLine.innerHTML = st ? escapeHtml(st) : '<span class="gc-art-empty">Set: — not set —</span>';
     body.appendChild(setLine);
 
+    // One tile per slot: tick, slot, first main stat (second as "or …",
+    // more as "+n"; the full list on hover). Clicking a tile ticks it.
+    const tiles = el('div', 'gc-art-tiles');
     for (const def of SLOTS) {
-      const row = el('div', 'gc-art-slot');
-      const chk = el('button', 'gc-art-check ' + (b.done[def.key] ? 'done' : 'notdone'), b.done[def.key] ? '✔' : '○');
-      chk.title = b.done[def.key] ? 'Done — click to unmark' : 'Click to mark done';
-      chk.setAttribute('data-gc-art-check', def.key);
-      if (S.artCardChecks) {
-        chk.addEventListener('click', (e) => { e.stopPropagation(); toggleDoneFromCard(charKey, def.key); });
-      } else {
-        chk.disabled = true; chk.style.cursor = 'default'; chk.title = b.done[def.key] ? 'Done' : 'Not done';
-      }
-      row.appendChild(chk);
-      row.appendChild(el('span', 'gc-art-slot-label', def.label));
+      const done = !!b.done[def.key];
+      const t = el(S.artCardChecks ? 'button' : 'div', 'gc-art-tile' + (done ? ' done' : ''));
+      t.setAttribute('data-gc-art-check', def.key);
       const mains = def.fixed ? [def.fixed] : b.mains[def.key];
-      const m = el('span', 'gc-art-slot-main');
-      if (mains.length) m.textContent = mains.join(' › ');
-      else m.innerHTML = '<span class="gc-art-empty">— not set —</span>';
-      row.appendChild(m);
-      body.appendChild(row);
+      t.title = `${def.label}: ${mains.length ? mains.join(' › ') : 'not set'}` +
+        (S.artCardChecks ? (done ? ' · click to unmark' : ' · click to mark done') : '');
+      const more = mains.length === 2 ? `or ${short(mains[1])}` : mains.length > 2 ? `+${mains.length - 1}` : '';
+      t.innerHTML = `<span class="n"><b>✔</b>${def.label}</span>` +
+        `<span class="m">${mains.length ? escapeHtml(short(mains[0])) : '—'}<small>${more ? escapeHtml(more) : '&nbsp;'}</small></span>`;
+      if (S.artCardChecks) {
+        t.type = 'button';
+        t.addEventListener('click', (e) => { e.stopPropagation(); toggleDoneFromCard(charKey, def.key); });
+      }
+      tiles.appendChild(t);
     }
+    body.appendChild(tiles);
     const subs = el('div', 'gc-art-subs');
-    subs.innerHTML = '<b>Subs:</b> ' + (b.subs.length ? escapeHtml(b.subs.join(' › ')) : '<span class="gc-art-empty">— not set —</span>');
+    subs.innerHTML = '<b>Subs</b> ' + (b.subs.length ? escapeHtml(b.subs.map(short).join(' › ')) : '<span class="gc-art-empty">not set</span>');
+    subs.title = b.subs.join(' › ');
     body.appendChild(subs);
     if (b.notes) body.appendChild(el('div', 'gc-art-notes', b.notes));
 
@@ -6054,33 +6073,6 @@
   // ============================================================
   let editor = null; // { root, content, draft, selId, charKey, deleteArmed, deleteTimer }
 
-  function nativeSection(title) {
-    const sec = el('div', cls('gca-section', 'Edit_section'));
-    const name = el('div', cls('gca-sname', 'Edit_sectionName'));
-    name.appendChild(el('p', '', title));
-    sec.appendChild(name);
-    return sec;
-  }
-  function nativeCheckbox(label, checked, onToggle, testId) {
-    const box = el('div', cls('gca-cb', 'Checkbox_checkbox'));
-    const bw = el('div', nc('Checkbox_buttonWrapper'));
-    const btn = el('button');
-    btn.type = 'button';
-    if (testId) btn.setAttribute('data-gca-check', testId);
-    btn.setAttribute('aria-pressed', checked ? 'true' : 'false');
-    if (checked) {
-      btn.innerHTML = '<svg viewBox="0 0 52 52" xmlns="http://www.w3.org/2000/svg"><path d="m14 27 7 7 16-16"></path></svg>';
-      const svg = btn.firstChild;
-      const m = nc('Checkbox_checkmark'), mc = nc('Checkbox_checkmarkCheck');
-      if (m) svg.setAttribute('class', m);
-      if (mc) svg.firstChild.setAttribute('class', mc);
-    }
-    bw.appendChild(btn);
-    box.appendChild(bw);
-    box.appendChild(el('h3', '', label));
-    box.addEventListener('click', (e) => { e.preventDefault(); onToggle(); });
-    return box;
-  }
   function colorButton(color, img, onClick, testId) {
     const b = el('button', cls('gca-cbtn', 'ColorButton_button'));
     b.type = 'button';
@@ -6098,50 +6090,74 @@
     b.addEventListener('click', onClick);
     return b;
   }
-  function pill(text, onClick, extra, testId) {
-    const b = el('button', 'gca-pill' + (extra ? ' ' + extra : ''), text);
-    b.type = 'button';
-    if (testId) b.setAttribute('data-gca-btn', testId);
-    b.addEventListener('click', onClick);
-    return b;
-  }
-
-  // Ranked list: rows with ▲ ▼ ✕, plus an "add" select for what's left.
-  function rankedList(list, allOptions, onChange, testId, addLabel) {
-    const box = el('div');
-    box.style.width = '100%';
-    list.forEach((v, i) => {
-      const row = el('div', 'gca-rank');
-      row.setAttribute('data-gca-rank', `${testId}:${v}`);
-      row.appendChild(el('span', 'gca-n', String(i + 1)));
-      row.appendChild(el('span', 'gca-l', v));
-      const up = el('button', 'gca-ib', '▲'); up.title = 'Move up'; up.disabled = i === 0;
-      const dn = el('button', 'gca-ib', '▼'); dn.title = 'Move down'; dn.disabled = i === list.length - 1;
-      const rm = el('button', 'gca-ib', '✕'); rm.title = 'Remove';
-      up.setAttribute('data-gca-act', 'up'); dn.setAttribute('data-gca-act', 'down'); rm.setAttribute('data-gca-act', 'remove');
-      up.addEventListener('click', () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; onChange(); });
-      dn.addEventListener('click', () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; onChange(); });
-      rm.addEventListener('click', () => { list.splice(i, 1); onChange(); });
-      row.appendChild(up); row.appendChild(dn); row.appendChild(rm);
-      box.appendChild(row);
-    });
-    const left = allOptions.filter(o => !list.includes(o));
-    if (left.length) {
-      const add = makeSelect({
-        value: '', placeholder: addLabel || '+ Add', testId: testId + ':add',
-        options: left.map(o => ({ value: o, label: o })),
-        onChange: (v) => { list.push(v); onChange(); }
-      });
-      add.style.marginTop = '4px';
-      box.appendChild(add);
+  // The character's element (from the card's own props), e.g. "Pyro".
+  function charElement(charKey) {
+    const w = document.querySelector(`[${CHAR_KEY_ATTR}="${CSS.escape(charKey)}"]`);
+    if (!w) return '';
+    const k = Object.keys(w).find(x => x.startsWith('__reactFiber$'));
+    let f = k ? w[k] : null;
+    for (let i = 0; i < 10 && f; i++, f = f.return) {
+      const p = f.memoizedProps;
+      if (p && p.item && p.current) {
+        const e = typeof p.item.element === 'string' ? p.item.element : '';
+        return e ? e[0].toUpperCase() + e.slice(1).toLowerCase() : '';
+      }
     }
-    return box;
+    return '';
   }
 
   function uniqueBuildName(builds, base) {
     const names = new Set(builds.map(b => b.name));
     if (!names.has(base)) return base;
     for (let n = 2; ; n++) if (!names.has(`${base} ${n}`)) return `${base} ${n}`;
+  }
+
+  // A stat chip. Picked ones carry their rank.
+  function statChip(v, list, testId) {
+    const i = list.indexOf(v);
+    const c = el('button', 'gca2-o' + (i >= 0 ? ' sel' : ''));
+    c.type = 'button';
+    c.title = v;
+    c.setAttribute('data-gca-opt', `${testId}:${v}`);
+    if (i >= 0) c.appendChild(el('i', '', String(i + 1)));
+    c.appendChild(document.createTextNode(short(v)));
+    return c;
+  }
+
+  // Picked substats: drag onto another to move it there; a plain click
+  // removes it. Pointer events, so it works with touch too.
+  function dragToRank(chip, list, idx) {
+    chip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const box = chip.parentElement;
+      const sx = e.clientX, sy = e.clientY;
+      let dragging = false, target = -1;
+      const over = (x, y) => {
+        const hit = document.elementFromPoint(x, y);
+        const c = hit && hit.closest && hit.closest('.gca2-o.sel');
+        return c && c.parentElement === box && c !== chip ? +c.getAttribute('data-i') : -1;
+      };
+      const move = (ev) => {
+        if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+        if (!dragging) { dragging = true; chip.classList.add('drag'); }
+        ev.preventDefault();
+        chip.style.transform = `translate(${ev.clientX - sx}px, ${ev.clientY - sy}px)`;
+        target = over(ev.clientX, ev.clientY);
+        box.querySelectorAll('.gca2-o.sel').forEach(c => c.classList.toggle('over', +c.getAttribute('data-i') === target));
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
+        if (!dragging) list.splice(idx, 1);
+        else if (target >= 0 && target !== idx) { const [v] = list.splice(idx, 1); list.splice(target, 0, v); }
+        renderEditor();
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
+    });
   }
 
   function renderEditor() {
@@ -6153,36 +6169,32 @@
     const rerender = () => renderEditor();
     const b = draft.builds.find(x => x.id === editor.selId) || null;
 
-    // ---- Build ----
-    const secB = nativeSection('Build');
-    if (b) {
-      secB.appendChild(makeSelect({
-        value: editor.selId, testId: 'build',
-        options: draft.builds.map(x => ({ value: x.id, label: (x.name || 'Untitled') + (x.id === draft.activeBuild ? '  ★' : '') })),
-        onChange: (v) => { editor.selId = v; editor.deleteArmed = false; rerender(); }
-      }));
-      const name = el('input', 'gca-input');
-      name.type = 'text';
-      name.maxLength = 60;
-      name.value = b.name;
-      name.placeholder = 'Build name, e.g. Main DPS';
-      name.style.marginTop = '8px';
-      name.setAttribute('data-gca-input', 'name');
-      name.addEventListener('input', () => { b.name = name.value; });
-      name.addEventListener('change', rerender);
-      secB.appendChild(name);
-    } else {
-      secB.appendChild(el('div', 'gca-hint', 'No builds. Confirm now to remove artifact goals for this character, or add a build.'));
+    // ---- Builds: chips (★ = shown on the card), duplicate, delete ----
+    const builds = el('div', 'gca2-builds');
+    for (const x of draft.builds) {
+      const chip = el('button', 'gca2-chip' + (x.id === editor.selId ? ' on' : ''));
+      chip.type = 'button';
+      chip.setAttribute('data-gca-build', x.id);
+      if (x.id === draft.activeBuild) { const st = el('span', 'gca2-star', '★'); st.title = 'Shown on the card'; chip.appendChild(st); }
+      chip.appendChild(document.createTextNode(x.name || 'Untitled'));
+      chip.addEventListener('click', () => { editor.selId = x.id; editor.deleteArmed = false; rerender(); });
+      builds.appendChild(chip);
     }
-    const actions = el('div', 'gca-row');
-    actions.appendChild(pill('+ New build', () => {
+    const add = el('button', 'gca2-chip add', '+ New');
+    add.type = 'button';
+    add.setAttribute('data-gca-btn', 'new');
+    add.addEventListener('click', () => {
       const nb = blankBuild(uniqueBuildName(draft.builds, 'Build ' + (draft.builds.length + 1)));
       draft.builds.push(nb);
       if (!draft.activeBuild) draft.activeBuild = nb.id;
       editor.selId = nb.id; editor.deleteArmed = false; rerender();
-    }, '', 'new'));
+    });
+    builds.appendChild(add);
     if (b) {
-      actions.appendChild(pill('Duplicate', () => {
+      const tools = el('span', 'gca2-tools');
+      const dup = el('button', 'gca2-ib', '⧉');
+      dup.type = 'button'; dup.title = 'Duplicate this build'; dup.setAttribute('data-gca-btn', 'duplicate');
+      dup.addEventListener('click', () => {
         const copy = JSON.parse(JSON.stringify(b));
         copy.id = newId();
         // A copied loadout is a new set of pieces to farm: start it unmarked.
@@ -6190,8 +6202,12 @@
         copy.name = uniqueBuildName(draft.builds, (b.name || 'Build') + ' (copy)');
         draft.builds.splice(draft.builds.indexOf(b) + 1, 0, copy);
         editor.selId = copy.id; editor.deleteArmed = false; rerender();
-      }, '', 'duplicate'));
-      actions.appendChild(pill(editor.deleteArmed ? 'Really delete?' : 'Delete', () => {
+      });
+      const del = el('button', 'gca2-ib' + (editor.deleteArmed ? ' armed' : ''), editor.deleteArmed ? 'Delete?' : '🗑');
+      del.type = 'button';
+      del.title = editor.deleteArmed ? 'Click again to delete this build' : 'Delete this build';
+      del.setAttribute('data-gca-btn', 'delete');
+      del.addEventListener('click', () => {
         if (!editor.deleteArmed) {
           editor.deleteArmed = true;
           clearTimeout(editor.deleteTimer);
@@ -6208,90 +6224,145 @@
         editor.selId = next ? next.id : null;
         editor.deleteArmed = false;
         rerender();
-      }, editor.deleteArmed ? 'gca-danger' : '', 'delete'));
+      });
+      tools.appendChild(dup);
+      tools.appendChild(del);
+      builds.appendChild(tools);
     }
-    secB.appendChild(actions);
-    if (b) {
-      const cbWrap = el('div');
-      cbWrap.style.cssText = 'width:100%;margin-top:10px;';
-      cbWrap.appendChild(nativeCheckbox('Show this build on the card', draft.activeBuild === b.id, () => {
-        draft.activeBuild = b.id; rerender();
-      }, 'active'));
-      secB.appendChild(cbWrap);
+    content.appendChild(builds);
+    if (!b) {
+      content.appendChild(el('div', 'gca2-hint', 'No builds. Confirm to remove artifact goals for this character, or add a build.'));
+      content.scrollTop = scroll;
+      return;
     }
-    content.appendChild(secB);
-    if (!b) { content.scrollTop = scroll; return; }
 
-    // ---- Sets ----
-    const secS = nativeSection('Artifact set');
-    const modes = el('div', 'gca-row');
-    modes.style.marginTop = '0';
-    modes.appendChild(pill('4-piece', () => { b.sets.mode = '4pc'; rerender(); }, b.sets.mode === '4pc' ? 'gca-on' : '', 'mode-4pc'));
-    modes.appendChild(pill('2 + 2', () => { b.sets.mode = '2+2'; rerender(); }, b.sets.mode === '2+2' ? 'gca-on' : '', 'mode-22'));
-    secS.appendChild(modes);
-    const setOpts = ARTIFACT_SETS.map(s => ({ value: s, label: s }));
-    const setPicker = (key, ph) => {
-      const w = el('div');
-      w.style.cssText = 'width:100%;margin-top:8px;display:flex;gap:6px;align-items:center;';
+    // ---- Name + shown on card ----
+    const nameRow = el('div', 'gca2-name');
+    const name = el('input', 'gca2-input');
+    name.type = 'text';
+    name.maxLength = 60;
+    name.value = b.name;
+    name.placeholder = 'Build name, e.g. Main DPS';
+    name.setAttribute('data-gca-input', 'name');
+    name.addEventListener('input', () => { b.name = name.value; });
+    name.addEventListener('change', rerender);
+    nameRow.appendChild(name);
+    const isActive = draft.activeBuild === b.id;
+    const onCard = el('button', 'gca2-oncard' + (isActive ? ' on' : ''));
+    onCard.type = 'button';
+    onCard.setAttribute('data-gca-check', 'active');
+    onCard.innerHTML = `<b>${isActive ? '✓' : ''}</b>Show on card`;
+    onCard.addEventListener('click', () => { draft.activeBuild = b.id; rerender(); });
+    nameRow.appendChild(onCard);
+    content.appendChild(nameRow);
+
+    // ---- Set ----
+    const secS = el('div', 'gca2-sec');
+    secS.appendChild(el('span', 'gca2-lbl', 'Set'));
+    const setBox = el('div', 'gca2-set');
+    const seg = el('span', 'gca2-seg');
+    for (const [mode, text, id] of [['4pc', '4-pc', 'mode-4pc'], ['2+2', '2 + 2', 'mode-22']]) {
+      const m = el('button', b.sets.mode === mode ? 'on' : '', text);
+      m.type = 'button';
+      m.setAttribute('data-gca-btn', id);
+      m.addEventListener('click', () => { b.sets.mode = mode; rerender(); });
+      seg.appendChild(m);
+    }
+    setBox.appendChild(seg);
+    const setOpts = ARTIFACT_SETS.map(x => ({ value: x, label: x }));
+    const picker = (key, ph) => {
+      const w = el('div', 'gca2-pick');
       w.appendChild(makeSelect({
         value: b.sets[key], placeholder: ph, testId: 'set-' + key, searchable: true, allowCustom: true,
         options: setOpts, onChange: (v) => { b.sets[key] = v; rerender(); }
       }));
       if (b.sets[key]) {
         const clr = el('button', 'gca-ib', '✕');
+        clr.type = 'button';
         clr.title = 'Clear';
         clr.addEventListener('click', () => { b.sets[key] = ''; rerender(); });
         w.appendChild(clr);
       }
       return w;
     };
-    if (b.sets.mode === '4pc') secS.appendChild(setPicker('a', '4pc set…'));
-    else { secS.appendChild(setPicker('a', 'First 2pc set…')); secS.appendChild(setPicker('b', 'Second 2pc set…')); }
+    if (b.sets.mode === '4pc') setBox.appendChild(picker('a', '4-pc set…'));
+    else { setBox.appendChild(picker('a', 'First 2-pc set…')); setBox.appendChild(picker('b', 'Second 2-pc set…')); }
+    secS.appendChild(setBox);
     content.appendChild(secS);
 
-    // ---- Main stats ----
-    const secM = nativeSection('Main stats');
+    // ---- Slots: done tick + main stats, click in order of preference ----
+    const secM = el('div', 'gca2-sec');
     for (const def of SLOTS) {
-      const slot = el('div', 'gca-slot');
-      const h = el('h3', '', def.label);
+      const lab = el('div', 'gca2-slot');
+      const tick = el('button', 'gca2-tick' + (b.done[def.key] ? ' done' : ''), '✔');
+      tick.type = 'button';
+      tick.title = b.done[def.key] ? 'Done · click to unmark' : 'Mark done';
+      tick.setAttribute('data-gca-check', 'done-' + def.key);
+      tick.addEventListener('click', () => { b.done[def.key] = !b.done[def.key]; rerender(); });
+      lab.appendChild(tick);
+      lab.appendChild(el('span', 'gca2-slotname', def.label));
+      secM.appendChild(lab);
+      const opts = el('div', 'gca2-opts');
       if (def.fixed) {
-        h.appendChild(el('span', '', `  ${def.fixed} (always)`));
-        slot.appendChild(h);
+        opts.appendChild(el('span', 'gca2-o fixed', def.fixed));
       } else {
-        if (b.mains[def.key].length > 1) h.appendChild(el('span', '', '  best first, any counts'));
-        slot.appendChild(h);
-        slot.appendChild(rankedList(b.mains[def.key], def.mains, rerender, 'main-' + def.key,
-          b.mains[def.key].length ? '+ Add alternate' : '+ Add main stat'));
+        const list = b.mains[def.key];
+        let shown = def.mains;
+        // Goblet: the character's own element first; the rest behind "Other".
+        const trim = def.key === 'goblet' && editor.element;
+        if (trim && !editor.gobletAll) {
+          const own = `${editor.element} DMG`;
+          shown = def.mains.filter(m => !/ DMG$/.test(m) || m === own || m === 'Physical DMG' || list.includes(m));
+        }
+        for (const v of shown) {
+          const c = statChip(v, list, 'main-' + def.key);
+          c.addEventListener('click', () => {
+            const i = list.indexOf(v);
+            if (i >= 0) list.splice(i, 1); else list.push(v);
+            rerender();
+          });
+          opts.appendChild(c);
+        }
+        if (trim) {
+          const more = el('button', 'gca2-o more', editor.gobletAll ? 'Fewer ▴' : 'Other ▾');
+          more.type = 'button';
+          more.addEventListener('click', () => { editor.gobletAll = !editor.gobletAll; rerender(); });
+          opts.appendChild(more);
+        }
       }
-      secM.appendChild(slot);
+      secM.appendChild(opts);
     }
+    secM.appendChild(el('span', 'gca2-hint', 'Click in order of preference · numbers show rank · any picked counts'));
     content.appendChild(secM);
 
-    // ---- Substats ----
-    const secU = nativeSection('Substat priority');
-    secU.appendChild(rankedList(b.subs, SUBSTATS, rerender, 'subs', '+ Add substat'));
+    // ---- Substats: picked ones in rank order (drag to reorder), then the rest ----
+    const secU = el('div', 'gca2-sec');
+    secU.appendChild(el('span', 'gca2-lbl', 'Substats'));
+    const subs = el('div', 'gca2-opts');
+    b.subs.forEach((v, i) => {
+      const c = statChip(v, b.subs, 'subs');
+      c.setAttribute('data-i', String(i));
+      c.classList.add('grab');
+      dragToRank(c, b.subs, i);
+      subs.appendChild(c);
+    });
+    for (const v of SUBSTATS.filter(x => !b.subs.includes(x))) {
+      const c = statChip(v, b.subs, 'subs');
+      c.addEventListener('click', () => { b.subs.push(v); rerender(); });
+      subs.appendChild(c);
+    }
+    secU.appendChild(subs);
+    if (b.subs.length > 1) secU.appendChild(el('span', 'gca2-hint', 'Drag to reorder · click to remove'));
     content.appendChild(secU);
 
-    // ---- Done ----
-    const secD = nativeSection('Pieces done');
-    const grid = el('div', 'gca-done');
-    for (const def of SLOTS) {
-      grid.appendChild(nativeCheckbox(def.label, b.done[def.key], () => {
-        b.done[def.key] = !b.done[def.key]; rerender();
-      }, 'done-' + def.key));
-    }
-    secD.appendChild(grid);
-    content.appendChild(secD);
-
     // ---- Notes ----
-    const secN = nativeSection('Notes');
-    const ta = el('textarea', 'gca-textarea');
+    const ta = el('textarea', 'gca2-notes');
     ta.value = b.notes;
-    ta.placeholder = 'e.g. Farm goblet first';
+    ta.placeholder = 'Notes, e.g. Farm goblet first';
+    ta.rows = 1;
     ta.setAttribute('data-gca-input', 'notes');
     ta.addEventListener('input', () => { b.notes = ta.value; });
-    secN.appendChild(ta);
-    content.appendChild(secN);
+    content.appendChild(ta);
 
     content.scrollTop = scroll;
   }
@@ -6315,8 +6386,8 @@
     if (!editor) return;
     // Ad bars animate in and change height; keep the largest seen while open.
     const reserve = editor.reserve = Math.max(editor.reserve || 0, bottomReserve());
-    editor.modal.style.top = `calc(50% - ${reserve / 2}px)`;
-    editor.modal.style.maxHeight = `calc(100% - ${reserve + 16}px)`;
+    editor.root.style.paddingBottom = `${reserve}px`;
+    editor.modal.style.maxHeight = `calc(100vh - ${reserve + 16}px)`;
   }
 
   function onEditorKey(e) {
@@ -6343,24 +6414,25 @@
 
     const root = el('div', 'gca-root');
     root.setAttribute('data-gca-root', charKey);
-    const win = el('div', cls('gca-win', 'Window_window'));
-    const modal = el('div', cls('gca-modal', 'Window_modal'));
-    const head = el('div', cls('gca-title', 'Edit_itemName'), title);
+    const modal = el('div', 'gca2-win');
+    const head = el('div', 'gca2-head');
+    head.appendChild(el('span', '', title));
+    head.appendChild(el('small', '', '· Artifacts'));
     if (bar && bar.style.background) head.style.background = bar.style.background;
-    const content = el('div', cls('gca-content', 'Edit_content'));
-    const btns = el('div', cls('gca-btns', 'Edit_buttonWrapper'));
+    const content = el('div', 'gca2-body');
+    const btns = el('div', 'gca-btns');
     btns.appendChild(colorButton('rgb(252, 68, 69)', '/images/general/cross.png', () => closeEditor(), 'cancel'));
     btns.appendChild(colorButton('rgb(20, 167, 108)', '/images/general/confirm.png', () => confirmEditor(), 'confirm'));
     modal.appendChild(head);
     modal.appendChild(content);
     modal.appendChild(btns);
-    win.appendChild(modal);
-    root.appendChild(win);
+    root.appendChild(modal);
     document.body.appendChild(root);
     content.addEventListener('scroll', closeOpenPanel);
     window.addEventListener('keydown', onEditorKey, true);
 
-    editor = { root, modal, content, draft, selId: draft.activeBuild, charKey, deleteArmed: false, deleteTimer: null };
+    editor = { root, modal, content, draft, selId: draft.activeBuild, charKey, deleteArmed: false, deleteTimer: null,
+      element: charElement(charKey), gobletAll: false };
     fitModal();
     window.addEventListener('resize', fitModal);
     editor.fitTimer = setInterval(fitModal, 500); // ad bars can appear or grow while open
