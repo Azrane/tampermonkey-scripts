@@ -6887,7 +6887,7 @@
     }
     .gc-color-grid .gc-color-swatch { width: 24px; height: 24px; border-radius: 50%; padding: 0; }
     .gc-color-grid .gc-color-swatch.on { box-shadow: 0 0 0 2px #fff; }
-    .gc-sec-menu { min-width: 210px; }
+    .gc-sec-menu { min-width: 210px; max-height: calc(100vh - 24px); }
     .gc-sec-namerow { padding: 6px 10px 2px; }
     .gc-sec-input { width: 100%; box-sizing: border-box; font: 700 13px Montserrat, sans-serif; border: none; border-radius: 4px;
       background: #ece5d8; color: #1e1e28; padding: 5px 8px; outline: none; }
