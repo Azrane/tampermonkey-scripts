@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.8.2
+// @version      1.9.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.8.2';
+  const VERSION = '1.9.0';
 
   // ============================================================
   // 1. Settings
@@ -2418,6 +2418,17 @@
     .rp-seg b { padding: 3px 9px; font-size: 12px; font-weight: 600; color: #ccc; cursor: pointer; }
     .rp-seg b.on { background: #38a6c2; color: #000; }
     .rp-seg b.off { opacity: 0.35; cursor: not-allowed; }
+    .rp-events { margin: 8px 14px 0; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; justify-content: center;
+      font: 600 13px Montserrat, sans-serif; color: #ece5d8; }
+    .rp-events small { color: rgba(236,229,216,0.6); font-size: 11px; }
+    .rp-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    .rp-chips button { font: 600 12px Montserrat, sans-serif; padding: 4px 11px; border-radius: 14px; cursor: pointer;
+      border: 1px solid rgba(56,166,194,0.5); background: rgba(30,34,49,0.92); color: #ccc; }
+    .rp-chips button.on { background: #38a6c2; color: #000; border-color: #38a6c2; }
+    .rp-x2 { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font: 700 10px Montserrat, sans-serif;
+      background: #ffd780; color: #1e1e28; text-shadow: none; vertical-align: middle; }
+    .rp-row .r .rp-x2 { margin: 0 6px 0 0; }
+    .rp-row.dbl { box-shadow: inset 3px 0 0 #ffd780; }
     .rp-notice { margin: 8px 14px 0; text-align: center; font: 600 13px Montserrat, sans-serif; color: #ff8a8a; }
     .rp-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; padding: 12px 14px; }
     .rp-day .rp-date { font-size: 11px; color: rgba(236,229,216,0.6); font-weight: 600; margin-left: 6px; text-shadow: none; }
@@ -3771,6 +3782,16 @@
   const RP_CAP = 200;                 // Original Resin cap
   const RP_REGEN = 8 * 60 * 1000;     // one Original Resin every 8 minutes
   const RP_CONDENSED_MAX = 5;
+  // Recurring double-reward weeks. Each gives 3 doubled claims a day, paid
+  // with Original Resin only (Transient/Fragile count once turned into
+  // Original; Condensed never does). They run Monday 04:00 to the next
+  // Monday 04:00 server time, so a chip picked mid-week ends that Monday.
+  const RP_EVENTS = [
+    { key: 'ley', label: 'Ley Line Overflow', kind: 'ley' },
+    { key: 'abundance', label: 'Overflowing Abundance', kind: 'domain' },
+    { key: 'favor', label: 'Overflowing Favor', kind: 'artifact' }
+  ];
+  const RP_EVENT_DOUBLES = 3;
 
   // Date of the current server day (after the 04:00 reset), as YYYY-MM-DD.
   function serverDayKey(plusDays) {
@@ -3789,15 +3810,27 @@
       condensed: Math.min(RP_CONDENSED_MAX, num(s.condensed, 0)),
       transient: num(s.transient, 0), fragile: num(s.fragile, 0),
       useFragile: s.useFragile === true, first: s.first === 'condensed' ? 'condensed' : 'original',
-      day: typeof s.day === 'string' ? s.day : '', log: Array.isArray(s.log) ? s.log : []
+      day: typeof s.day === 'string' ? s.day : '', log: Array.isArray(s.log) ? s.log : [],
+      event: s.event && RP_EVENTS.some(e => e.key === s.event.key) && typeof s.event.until === 'string' ? s.event : null
     };
     // Ticks belong to one server day; a new day starts clean.
     const today = serverDayKey(0);
     if (out.day !== today) { out.day = today; out.log = []; }
+    if (out.event && today >= out.event.until) out.event = null; // the week is over
     rpSettle(out);
     return out;
   }
   function rpSave(s) { try { localStorage.setItem(RP_KEY, JSON.stringify(s)); } catch (e) { /* ignore */ } }
+  // The server day (YYYY-MM-DD) of the next Monday 04:00 reset: the end of
+  // an event picked today.
+  function rpEventUntil() {
+    const wd = serverWeekday();
+    return serverDayKey(((1 - wd + 7) % 7) || 7);
+  }
+  // Is the event on during plan day d (0 = today)?
+  function rpEventOn(s, d) { return !!(s.event && serverDayKey(d) < s.event.until); }
+  // Doubled claims already used today (20 resin each).
+  function rpDoublesUsed(s) { return s.log.filter(e => e.dbl).reduce((n, e) => n + e.amount / 20, 0); }
 
   // Bring Original Resin up to date. It regenerates only while under the cap;
   // above it (after a refill) it waits until spending takes it back under.
@@ -3926,7 +3959,10 @@
       }
       if (tasks.length) ents.push({ name, tasks });
     }
-    return { ents, wl, dl, daily: Math.max(0, +opt.dailyResin || 180) };
+    // Overflowing Favor with no artifact goals to point at: a plain row.
+    const favorTask = { key: 'a:event', kind: 'artifact', who: '', artKey: null, label: 'Artifact domain',
+      sub: 'Artifacts', img: null, stars: 5, left: Infinity };
+    return { ents, wl, dl, daily: Math.max(0, +opt.dailyResin || 180), favorTask };
   }
 
   // Seven server days. Strict priority: each day, the top entry's open
@@ -3955,6 +3991,25 @@
         return { runs: max - Math.max(0, need), o, c };
       };
       const room = () => pool.o >= 20 || pool.c > 0;
+      // Event week: the doubled claims come first, Original Resin only, to
+      // the highest-priority entries that can use them.
+      if (rpEventOn(s, d)) {
+        const ev = RP_EVENTS.find(x => x.key === s.event.key);
+        let dbl = Math.max(0, RP_EVENT_DOUBLES - (d === 0 ? rpDoublesUsed(s) : 0));
+        const fits = (t) => t.kind === ev.kind && t.left > 0 &&
+          (t.kind !== 'domain' || wd === 0 || t.days.includes(wd));
+        let cands = [];
+        for (const e of data.ents) cands.push(...e.tasks.filter(fits));
+        if (ev.kind === 'artifact' && !cands.length) cands = [data.favorTask];
+        for (const t of cands) {
+          if (dbl <= 0 || pool.o < 20) break;
+          const n = Math.min(dbl, Math.ceil(t.left / 2), Math.floor(pool.o / 20));
+          if (n <= 0) continue;
+          dbl -= n; pool.o -= 20 * n;
+          if (t.left !== Infinity) t.left = Math.max(0, t.left - 2 * n);
+          rows.push({ t, runs: n, o: n, c: 0, dbl: true });
+        }
+      }
       for (const e of data.ents) {
         if (!room()) break;
         const open = e.tasks.filter(t => t.kind === 'domain' && t.left > 0 && (wd === 0 || t.days.includes(wd)));
@@ -3992,7 +4047,7 @@
           if (r.runs > 0) rows.push({ t, runs: r.runs, o: r.o, c: r.c });
         }
       }
-      days.push({ d, wd, rows, start, usedO: start.o - pool.o, usedC: start.c - pool.c });
+      days.push({ d, wd, rows, start, ev: rpEventOn(s, d), usedO: start.o - pool.o, usedC: start.c - pool.c });
     }
     return days;
   }
@@ -4004,6 +4059,13 @@
     if (how === 'o40') { claims = 2; amount = 40; }
     if (how === 'c') { claims = 3; pool = 'c'; amount = 1; }
     if (task.kind === 'boss') { claims = 1; pool = 'o'; amount = 40; }
+    // Event-doubled claims: 20 resin = 1 bonus (2 claims' worth), 40 = 2.
+    const dbl = how === 'e20' || how === 'e40';
+    if (dbl) {
+      amount = how === 'e40' ? 40 : 20; claims = amount / 10;
+      const left = RP_EVENT_DOUBLES - rpDoublesUsed(s);
+      if (amount / 20 > left) { rpNotice = left ? `Only ${left} doubled reward left today.` : 'No doubled rewards left today.'; renderMaterials(); return; }
+    }
     if (pool === 'c') {
       if (s.condensed < 1) { rpNotice = 'No Condensed Resin left.'; renderMaterials(); return; }
       s.condensed -= 1;
@@ -4015,22 +4077,22 @@
       s.original -= amount;
       if (wasFull && s.original < RP_CAP) s.at = Date.now();
     }
-    s.log.push({ task: task.key, pool, amount, claims });
+    s.log.push(dbl ? { task: task.key, pool, amount, claims, dbl: true } : { task: task.key, pool, amount, claims });
     rpSave(s);
     rpNotice = null;
     renderMaterials();
     // Open the item box so the drops can be added straight away.
     if (task.kind === 'artifact') {
-      if (window.__gcArtifacts && typeof window.__gcArtifacts.open === 'function') window.__gcArtifacts.open(task.artKey);
+      if (task.artKey && window.__gcArtifacts && typeof window.__gcArtifacts.open === 'function') window.__gcArtifacts.open(task.artKey);
     } else {
       openMaterialDialog(task.dlgImg, task.dlgName);
     }
   }
-  function rpUndo(task) {
+  function rpUndo(task, dbl) {
     const s = rpLoad();
     for (let i = s.log.length - 1; i >= 0; i--) {
       const e = s.log[i];
-      if (e.task !== task.key) continue;
+      if (e.task !== task.key || !e.dbl !== !dbl) continue;
       if (e.pool === 'c') s.condensed = Math.min(RP_CONDENSED_MAX, s.condensed + 1);
       else s.original += e.amount;
       s.log.splice(i, 1);
@@ -4114,6 +4176,35 @@
       'Coming later: share each day’s resin across entries'));
     bar.appendChild(order);
     scroll.appendChild(bar);
+
+    // Double-reward week: pick it once; it runs to the next Monday reset.
+    const evBar = document.createElement('div');
+    evBar.className = 'rp-events';
+    evBar.appendChild(document.createTextNode('Event'));
+    const chips = document.createElement('span');
+    chips.className = 'rp-chips';
+    for (const ev of [{ key: null, label: 'None' }, ...RP_EVENTS]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = ev.label;
+      if ((s.event ? s.event.key : null) === ev.key) b.className = 'on';
+      b.addEventListener('click', () => {
+        const t = rpLoad();
+        t.event = ev.key ? { key: ev.key, until: rpEventUntil() } : null;
+        rpSave(t);
+        renderMaterials();
+      });
+      chips.appendChild(b);
+    }
+    evBar.appendChild(chips);
+    if (s.event) {
+      const end = new Date(s.event.until + 'T12:00:00Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+      const left = Math.max(0, RP_EVENT_DOUBLES - rpDoublesUsed(s));
+      const info = document.createElement('small');
+      info.textContent = `Doubled today: ${left}/${RP_EVENT_DOUBLES} left · ends ${end}, 04:00 server`;
+      evBar.appendChild(info);
+    }
+    scroll.appendChild(evBar);
     if (rpNotice) {
       const n = document.createElement('div');
       n.className = 'rp-notice';
@@ -4127,12 +4218,15 @@
     const days = planResin(data, s);
     // Ticks done today, per task (claims and how many ticks).
     const done = {};
+    const dkey = (k, dbl) => (dbl ? `${k}#x2` : k);
     for (const e of s.log) {
-      const x = done[e.task] || (done[e.task] = { claims: 0, ticks: 0 });
+      const k = dkey(e.task, e.dbl);
+      const x = done[k] || (done[k] = { claims: 0, ticks: 0 });
       x.claims += e.claims; x.ticks++;
     }
     const allTasks = new Map();
     for (const e of data.ents) for (const t of e.tasks) allTasks.set(t.key, t);
+    allTasks.set(data.favorTask.key, data.favorTask);
 
     const grid = document.createElement('div');
     grid.className = 'rp-days';
@@ -4143,7 +4237,8 @@
       const used = day.usedO + day.usedC * 60;
       const budget = day.start.o + day.start.c * 60;
       card.innerHTML = `<div class="gcr-whead"><span class="gcr-wname">${DAY_NAMES[day.wd]}${day.d === 0 ? ' · Today' : ''}` +
-        `<span class="rp-date">${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span></span>` +
+        `<span class="rp-date">${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>` +
+        `${day.ev ? '<span class="rp-x2" title="Double-reward event">×2</span>' : ''}</span>` +
         `<span class="gcr-wpill ${budget - used < 20 ? 'ok' : 'short'}">${used} / ${budget}</span></div>`;
       const rowsEl = document.createElement('div');
       rowsEl.className = 'rp-rows';
@@ -4151,12 +4246,14 @@
       // Today: also list tasks ticked today that have nothing more planned.
       if (day.d === 0) {
         for (const k of Object.keys(done)) {
-          if (rows.some(r => r.t.key === k)) continue;
-          const t = allTasks.get(k);
-          if (t) rows.push({ t, runs: 0, o: 0, c: 0 });
+          const dbl = k.endsWith('#x2');
+          const base = dbl ? k.slice(0, -3) : k;
+          if (rows.some(r => r.t.key === base && !r.dbl === !dbl)) continue;
+          const t = allTasks.get(base);
+          if (t) rows.push({ t, runs: 0, o: 0, c: 0, dbl });
         }
       }
-      for (const r of rows) rowsEl.appendChild(resinRow(r, day.d === 0 ? done[r.t.key] : null, day.d === 0));
+      for (const r of rows) rowsEl.appendChild(resinRow(r, day.d === 0 ? done[dkey(r.t.key, r.dbl)] : null, day.d === 0));
       if (!rows.length) rowsEl.innerHTML = '<div class="rp-empty">Nothing to farm</div>';
       card.appendChild(rowsEl);
       grid.appendChild(card);
@@ -4179,7 +4276,7 @@
     row.appendChild(ic);
     const mid = document.createElement('div');
     const title = t.kind === 'domain' ? `${t.label}${t.where ? ` · ${t.where}` : ''}` : t.label;
-    const sub = `${t.sub} · ${t.who}` + (t.kind === 'domain' && t.days.length
+    const sub = `${t.sub}${t.who ? ` · ${t.who}` : ''}` + (t.kind === 'domain' && t.days.length
       ? ` · ${t.days.filter(d => d !== 0).map(d => DAY_NAMES[d]).join('/')}` : '');
     mid.innerHTML = `<div class="t">${escapeHtml(title)}</div><div class="s">${escapeHtml(sub)}</div>`;
     row.appendChild(mid);
@@ -4188,7 +4285,8 @@
     const cost = t.kind === 'boss' ? `${r.runs * 40} resin`
       : [r.c ? `${r.c} Condensed` : '', r.o ? `${r.o * 20} resin` : ''].filter(Boolean).join(' + ');
     const doneTxt = doneToday ? `<span class="rp-done">✓ ${doneToday.claims} done</span>` : '';
-    right.innerHTML = `${r.runs ? `×${r.runs}` : ''}${doneTxt}<small>${escapeHtml(cost)}</small>`;
+    right.innerHTML = `${r.dbl ? '<span class="rp-x2">Doubled</span>' : ''}${r.runs ? `×${r.runs}` : ''}${doneTxt}<small>${escapeHtml(cost)}</small>`;
+    if (r.dbl) row.classList.add('dbl');
     if (isToday) {
       const ticks = document.createElement('div');
       ticks.className = 'rp-ticks';
@@ -4200,14 +4298,18 @@
         b.addEventListener('click', (e) => { e.stopPropagation(); fn(); });
         ticks.appendChild(b);
       };
-      if (t.kind === 'boss') {
+      if (r.dbl) {
+        // Event claims: Original Resin only, no Condensed.
+        btn('✓×1', '20 Original Resin · doubled (uses 1 of today’s 3)', () => rpSpend(t, 'e20'));
+        btn('✓×2', '40 Original Resin · doubled (uses 2 of today’s 3)', () => rpSpend(t, 'e40'));
+      } else if (t.kind === 'boss') {
         btn('✓', 'Claim with 40 Original Resin', () => rpSpend(t, 'o40'));
       } else {
         btn('✓×1', '20 Original Resin', () => rpSpend(t, 'o20'));
         btn('✓×2', '40 Original Resin (double rewards)', () => rpSpend(t, 'o40'));
         btn('✓×3', '1 Condensed Resin (triple rewards)', () => rpSpend(t, 'c'));
       }
-      if (doneToday) btn('↶', 'Undo the last tick and refund it', () => rpUndo(t));
+      if (doneToday) btn('↶', 'Undo the last tick and refund it', () => rpUndo(t, r.dbl));
       right.appendChild(ticks);
     }
     row.appendChild(right);
