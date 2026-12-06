@@ -5800,6 +5800,7 @@
     .gca2-body > .gca2-hint { text-align: center; }
     .gca2-notes { width: 100%; box-sizing: border-box; font: 600 12px Montserrat, sans-serif; border: none; border-radius: 4px; outline: none;
       background: rgba(236,229,216,0.9); color: #1e1e28; padding: 5px 8px; resize: vertical; min-height: 28px; flex: none; }
+    @media (max-width: 480px) { .gca2-sec { grid-template-columns: 74px minmax(0, 1fr); } }
   `;
   const styleEl = document.createElement('style');
   styleEl.textContent = css;
