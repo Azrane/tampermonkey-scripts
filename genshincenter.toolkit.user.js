@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.8.0
+// @version      1.8.1
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.8.0';
+  const VERSION = '1.8.1';
 
   // ============================================================
   // 1. Settings
@@ -2377,7 +2377,10 @@
       background-position: center; background-repeat: no-repeat; }
     .gcc-row b { display: block; font-size: 14px; color: #ece5d8; }
     .gcc-row small { font-size: 12px; color: rgba(236,229,216,0.6); font-weight: 600; }
-    .gcc-bonus { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .gcc-bonus { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+    .gcc-asec { padding: 6px 0 10px; }
+    .gcc-mlist { display: flex; flex-wrap: wrap; justify-content: center; }
+    .gcc-pair input { width: 56px; text-align: center; }
     .gcc-bcell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
     .gcc-bcell input { width: 48px; text-align: center; border: none; border-radius: 4px; background: #ece5d8; color: #1e1e28;
       font: 700 13px Montserrat, sans-serif; padding: 2px 0; }
@@ -4445,62 +4448,76 @@
       ok.disabled = true;
       return;
     }
-    note('gcc-blurb', 'Crafts what this card already counts as crafted, without changing levels. Inventory set aside for other cards isn’t touched.');
-    const img = (m) => `/images/mats/${m.img}.png`;
-    const bg = (m) => `linear-gradient(160deg, ${RARITY_BG[m.stars] || RARITY_BG[2]})`;
-    const sec = document.createElement('div');
-    sec.className = 'gcc-sec';
-    sec.innerHTML = '<h4>Craft</h4>';
-    for (const f of plan.families) {
-      for (const r of f.tiers) {
-        if (!r.craft) continue;
-        const below = f.tiers[f.tiers.indexOf(r) - 1];
-        const row = document.createElement('div');
-        row.className = 'gcc-row';
-        row.innerHTML = `<i style="background-image:url('${img(r.mat)}'),${bg(r.mat)}"></i>` +
-          `<div><b>${r.craft} × ${escapeHtml(matLabel(r.mat, names))}</b>` +
-          `<small>from ${r.craft * 3} ${escapeHtml(below ? matLabel(below.mat, names) : '')}` +
-          `${!plan.ignoreMora && r.mat.cost ? ` · ${(r.craft * r.mat.cost).toLocaleString()} Mora` : ''}</small></div>`;
-        sec.appendChild(row);
-      }
-    }
-    body.appendChild(sec);
+    // Laid out like the site's Ascend window: a tile per crafted material
+    // with the count above it, then picture-and-number boxes for bonuses.
+    const tile = (m, count) => {
+      const w = document.createElement('div');
+      w.className = nc('MaterialDisplay_materialWrapper');
+      w.title = matLabel(m, names);
+      w.innerHTML = `${count === null ? '' : `<p>${count}</p>`}<div><div><div class="${nc('Material_materialImgWrapper')}" ` +
+        `style="background:linear-gradient(160deg, ${RARITY_BG[m.stars] || RARITY_BG[2]})"><div class="${nc('Material_materialImg')}">` +
+        `<div class="containedImage" style="background-image:url('/images/mats/${m.img}.png')"></div></div></div></div></div>`;
+      return w;
+    };
+    const section = (title) => {
+      const sec = document.createElement('div');
+      sec.className = cls('gcc-asec', 'Ascension_section');
+      sec.innerHTML = `<div class="${nc('Ascension_sectionName')}"><p>${title}</p></div>`;
+      body.appendChild(sec);
+      return sec;
+    };
+    const craftSec = section('Craft');
+    const craftList = document.createElement('div');
+    craftList.className = cls('gcc-mlist', 'Ascension_materialList');
+    for (const f of plan.families) for (const r of f.tiers) if (r.craft) craftList.appendChild(tile(r.mat, r.craft));
+    craftSec.appendChild(craftList);
 
-    // Crafting bonuses: extra items some characters' passives give.
-    const bon = document.createElement('div');
-    bon.className = 'gcc-sec';
-    bon.innerHTML = '<h4>Crafting bonus</h4><p class="gcc-hint">Extra items you got back from crafting bonuses, if any.</p>';
-    const grid = document.createElement('div');
-    grid.className = 'gcc-bonus';
+    // Bonus boxes: as the site does, for enemy drops, weapon materials and
+    // talent books only (gems never give crafting bonuses) — each crafted
+    // material and the tiers below it.
+    const bonusIds = [];
     for (const f of plan.families) {
-      for (const r of f.tiers) {
-        const cell = document.createElement('label');
-        cell.className = 'gcc-bcell';
-        cell.title = matLabel(r.mat, names);
-        cell.innerHTML = `<i style="background-image:url('${img(r.mat)}'),${bg(r.mat)}"></i>`;
+      if (![2, 3, 5, 8].includes(f.tiers[0].mat.filter)) continue;
+      const top = Math.max(...f.tiers.map((r, i) => (r.craft ? i : -1)));
+      for (let i = 0; i <= top; i++) bonusIds.push(f.tiers[i]);
+    }
+    if (bonusIds.length) {
+      const bon = section('Crafting bonus');
+      const grid = document.createElement('div');
+      grid.className = 'gcc-bonus';
+      for (const r of bonusIds) {
+        const pair = document.createElement('div');
+        pair.className = cls('gcc-pair', 'MaterialInput_materialPair');
+        const pic = tile(r.mat, null);
+        pic.className = nc('MaterialInput_materialWrapper');
+        pair.appendChild(pic);
+        const iw = document.createElement('div');
+        iw.className = nc('MaterialInput_inputWrapper');
+        iw.innerHTML = `<div class="${nc('Input_input')} ${nc('Input_top')}"><div class="${nc('Input_glow')}"></div>` +
+          `<div class="${nc('Input_innerborder')} ${nc('Input_top')}"></div></div>`;
         const input = document.createElement('input');
+        input.className = nc('Input_inner');
         input.type = 'number';
         input.min = '0';
         input.value = String(craftPane.bonus[r.id] || 0);
+        input.addEventListener('focus', () => input.select());
         input.addEventListener('change', () => {
           const n = Math.max(0, Math.floor(+input.value || 0));
           if (n) craftPane.bonus[r.id] = n; else delete craftPane.bonus[r.id];
           renderCraftPane();
         });
-        cell.appendChild(input);
-        grid.appendChild(cell);
+        iw.firstChild.appendChild(input);
+        pair.appendChild(iw);
+        grid.appendChild(pair);
       }
+      bon.appendChild(grid);
     }
-    bon.appendChild(grid);
-    body.appendChild(bon);
 
     // Inventory before -> after
     const inv = plan.hub.inventory || {};
     const totals = Object.assign({}, plan.delta);
     for (const [id, n] of Object.entries(craftPane.bonus)) totals[id] = (totals[id] || 0) + n;
-    const ch = document.createElement('div');
-    ch.className = 'gcc-sec';
-    ch.innerHTML = '<h4>Inventory change</h4>';
+    const ch = section('Inventory change');
     const list = document.createElement('div');
     list.className = 'gcc-list';
     const rows = Object.entries(totals).filter(([, d]) => d);
