@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.7.1
+// @version      1.8.0
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.7.1';
+  const VERSION = '1.8.0';
 
   // ============================================================
   // 1. Settings
@@ -106,7 +106,9 @@
     ]},
     { title: 'Goal Presets', options: [
       { key: 'goalsPane', label: '🎯 Set Goals button', def: true, migrate: 'goalsMax',
-        info: 'Opens a pane to set goals on active characters/weapons (or one section): a custom target, the next step, or max. Nothing is set below where it is now. Button is on the second row.' }
+        info: 'Opens a pane to set goals on active characters/weapons (or one section): a custom target, the next step, or max. Nothing is set below where it is now. Button is on the second row.' },
+      { key: 'craft', label: '⚗ Craft button on cards', def: true,
+        info: 'Crafts what a card already counts as crafted (talent books, weapon materials, enemy drops, gems) without levelling it up, e.g. pre-farming for a custom character.' }
     ]}
   ];
   const ALL_OPTIONS = GROUPS.flatMap(g => g.options);
@@ -345,6 +347,7 @@
     ]},
     { id: 'goals', icon: '🎯', title: 'Goals & artifacts', features: [
       { key: 'goalsPane', title: 'Set Goals', desc: 'Set goals on active characters/weapons or one section: a custom target, the next step, or max. Nothing is set below where it is now.' },
+      { key: 'craft', title: 'Craft for a character', desc: 'A ⚗ button next to Ascend on each card crafts what that card counts as crafted, without changing its level: lower tiers out, crafted tier in, Mora out, plus any crafting-bonus extras. Undo from ⚙ More.' },
       { key: 'artifacts', title: 'Artifact Goals', desc: 'Named artifact builds per character (sets, main stats, substats) under each character card.',
         rows: ['artCardChecks'] }
     ]}
@@ -2353,6 +2356,43 @@
     }
     .gcr-wtotal { flex-wrap: wrap; }
     .gcr-mtabs { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+    /* --- Craft for this character --- */
+    .gc-craft-btn { left: 80px; }
+    .gcc-root { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+      background: rgba(10,10,20,0.9); font-family: Montserrat, Helvetica, Arial, sans-serif; color: #ccc; }
+    .gcc-root * { box-sizing: border-box; }
+    .gcc-win { width: min(480px, 94vw); max-height: calc(100% - 24px); background: #1e2231; border-radius: 6px;
+      box-shadow: 0 0 12px rgba(0,0,0,0.8); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+    .gcc-head { padding: 10px 14px; text-align: center;
+      background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
+    .gcc-head h2 { margin: 0; font-size: 21px; font-weight: 800; color: #ece5d8; text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+      display: inline-flex; align-items: center; gap: 8px; }
+    .gcc-alch { width: 24px; height: 24px; background: url("/images/general/alchemy.png") center / contain no-repeat; }
+    .gcc-body { overflow: auto; padding: 10px 14px; }
+    .gcc-blurb, .gcc-hint { font-size: 12px; color: rgba(236,229,216,0.6); text-align: center; margin: 0 0 6px; }
+    .gcc-sec { padding: 8px 0; border-top: 1px solid rgba(255,255,255,0.07); }
+    .gcc-sec h4 { margin: 0 0 6px; text-align: center; font-size: 16px; font-weight: 700; color: #ffd780; }
+    .gcc-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px; margin: 3px 0; border-radius: 5px; background: rgba(0,0,0,0.22); }
+    .gcc-row i, .gcc-bcell i { width: 38px; height: 38px; flex-shrink: 0; border-radius: 5px; background-size: 32px, cover;
+      background-position: center; background-repeat: no-repeat; }
+    .gcc-row b { display: block; font-size: 14px; color: #ece5d8; }
+    .gcc-row small { font-size: 12px; color: rgba(236,229,216,0.6); font-weight: 600; }
+    .gcc-bonus { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .gcc-bcell { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .gcc-bcell input { width: 48px; text-align: center; border: none; border-radius: 4px; background: #ece5d8; color: #1e1e28;
+      font: 700 13px Montserrat, sans-serif; padding: 2px 0; }
+    .gcc-list { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 10px; font-size: 13px; font-weight: 600; }
+    .gcc-list .n { color: #ece5d8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gcc-list .o { color: rgba(236,229,216,0.55); text-align: right; }
+    .gcc-list .w.up { color: #8de3a6; } .gcc-list .w.down { color: #ffb27b; } .gcc-list .w.bad { color: #ff7b7b; }
+    .gcc-empty { text-align: center; font-size: 13px; color: rgba(236,229,216,0.65); padding: 10px; }
+    .gcc-err { text-align: center; font-size: 13px; font-weight: 600; color: #ff8a8a; margin-top: 6px; }
+    .gcc-foot { display: flex; justify-content: center; gap: 70px; padding: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
+    .gcc-foot button[disabled] { opacity: 0.35; cursor: default; }
+    .gcc-toast { position: fixed; left: 50%; transform: translateX(-50%); z-index: 100000; max-width: min(540px, 92vw);
+      padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff;
+      background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
+    .gcc-toast.bad { background: rgba(160,60,20,0.97); }
     /* --- Resin Plan --- */
     .rp-counter { margin: 12px 14px 0; padding: 10px 12px; border-radius: 6px; background: rgba(30,34,49,0.92);
       border: 1px solid rgba(255,255,255,0.07); box-shadow: 0 0 4px rgba(0,0,0,0.8);
@@ -4171,6 +4211,394 @@
     const f = matOverlay.querySelector('.rp-full');
     if (f) f.textContent = `+1 every 8 min · ${rpFullIn(s)}`;
   }, 30000);
+
+  // ============================================================
+  // Craft for this character (⚗ on each card)
+  // ============================================================
+  // The ascend window crafts as part of levelling up. This does only the
+  // crafting part, without changing levels: it uses the planner's own
+  // per-card allocation (acquiredMaterials[i] = [from inventory, from
+  // crafting]), so it crafts exactly what the card already counts as
+  // "crafted", then writes the inventory change (lower tiers out, crafted
+  // tier in, Mora out, any crafting-bonus extras in).
+  const CRAFT_FILTERS = new Set([2, 3, 5, 7, 8]); // common, elite, weapon, gems, talent books
+  const CRAFT_UNDO_KEY = 'gc-craft-undo-v1';
+  let craftPane = null;
+
+  function plannerHub() {
+    const root = liveRootFiber();
+    if (!root) return null;
+    const stack = [root];
+    let steps = 0;
+    while (stack.length && steps < 400000) {
+      const f = stack.pop();
+      steps++;
+      const p = f.memoizedProps;
+      if (p && p.inventory && p.materials && typeof p.setInventory === 'function') return p;
+      if (f.sibling) stack.push(f.sibling);
+      if (f.child) stack.push(f.child);
+    }
+    return null;
+  }
+
+  // Every active card's props, keyed by selection index.
+  function liveCards() {
+    const list = document.querySelector('[class*="Farm_itemList"]');
+    const out = new Map();
+    if (!list) return out;
+    refreshLiveProps();
+    for (const w of list.querySelectorAll('[class*="ItemPanel_itemWrapper"]')) {
+      const p = findItemProps(w);
+      if (p && typeof p.index === 'number') out.set(p.index, { p, w });
+    }
+    return out;
+  }
+
+  // What to craft for one card. Returns { families: [{ tiers: [{ id, mat,
+  // craft, delta }] }], delta: {id: +/-n}, mora, name } or { error }.
+  function craftPlan(index) {
+    const hub = plannerHub();
+    if (!hub) return { error: 'Could not reach the planner’s data.' };
+    const cards = liveCards();
+    const me = cards.get(index);
+    if (!me) return { error: 'That card isn’t on the page.' };
+    const mats = hub.materials;
+    const inv = hub.inventory || {};
+    // Inventory already handed to other cards stays theirs.
+    const allocOthers = {};
+    for (const [i, { p }] of cards) {
+      if (i === index || p.paused || !Array.isArray(p.materials)) continue;
+      const acq = Array.isArray(p.acquiredMaterials) ? p.acquiredMaterials : [];
+      p.materials.forEach((m, k) => {
+        const id = m && m.material && m.material.id;
+        if (id) allocOthers[id] = (allocOthers[id] || 0) + (+(acq[k] || [])[0] || 0);
+      });
+    }
+    const p = me.p;
+    const acq = Array.isArray(p.acquiredMaterials) ? p.acquiredMaterials : [];
+    const fromInv = {}, crafted = {};
+    (p.materials || []).forEach((m, k) => {
+      const id = m && m.material && m.material.id;
+      if (!id) return;
+      fromInv[id] = (fromInv[id] || 0) + (+(acq[k] || [])[0] || 0);
+      crafted[id] = (crafted[id] || 0) + (+(acq[k] || [])[1] || 0);
+    });
+    const done = new Set();
+    const families = [];
+    const delta = {};
+    let mora = 0;
+    for (const id of Object.keys(crafted)) {
+      const m0 = mats[id];
+      if (!m0 || !CRAFT_FILTERS.has(m0.filter) || +id >= 99980 || done.has(m0.family)) continue;
+      done.add(m0.family);
+      // The family's tiers, lowest first, by the site's prev/next links.
+      let low = m0;
+      for (let g = 0; g < 6 && low.prev && mats[low.prev]; g++) low = mats[low.prev];
+      const tiers = [];
+      for (let m = low, g = 0; m && g < 6; m = m.next ? mats[m.next] : null, g++) tiers.push(m);
+      if (!tiers.some(t => crafted[t.id] > 0)) continue;
+      // Top-down: craft what the card counts as crafted at each tier, plus
+      // whatever the tier above needs that this tier's free stock can't give.
+      let demand = 0;
+      const rows = [];
+      for (let i = tiers.length - 1; i >= 0; i--) {
+        const t = tiers[i];
+        const free = Math.max(0, (inv[t.id] || 0) - (allocOthers[t.id] || 0) - (fromInv[t.id] || 0));
+        let total = (crafted[t.id] || 0) + Math.max(0, demand - free);
+        if (i === 0) total = 0; // the lowest tier can't be crafted
+        rows.unshift({ id: t.id, mat: t, craft: total, consumed: demand });
+        demand = 3 * total;
+      }
+      const lowest = rows[0];
+      const freeLow = Math.max(0, (inv[lowest.id] || 0) - (allocOthers[lowest.id] || 0) - (fromInv[lowest.id] || 0));
+      if (lowest.consumed > freeLow) return { error: `Not enough ${matLabel(lowest.mat, materialNames())} to craft this.` };
+      for (const r of rows) {
+        r.delta = r.craft - r.consumed;
+        if (r.delta) delta[r.id] = (delta[r.id] || 0) + r.delta;
+        mora += r.craft * (+r.mat.cost || 0);
+      }
+      families.push({ family: m0.family, tiers: rows });
+    }
+    const ignoreMora = !!(hub.options && hub.options.ignoreMora);
+    const nameEl = me.w.querySelector('[class*="ItemPanel_itemName"] p');
+    return { hub, index, families, delta, mora: ignoreMora ? 0 : mora, ignoreMora,
+             name: nameEl ? nameEl.textContent.trim() : 'this entry' };
+  }
+
+  // Per-card amount still missing, to spot cards whose coverage drops.
+  function remainingByCard() {
+    const out = {};
+    for (const [i, { p, w }] of liveCards()) {
+      if (p.paused || !Array.isArray(p.materials)) continue;
+      const acq = Array.isArray(p.acquiredMaterials) ? p.acquiredMaterials : [];
+      let rem = 0;
+      p.materials.forEach((m, k) => {
+        if (!m || !m.material || m.material.id === 10000 || m.material.filter === 1) return;
+        const a = acq[k] || [0, 0];
+        rem += Math.max(0, m.amount - (+a[0] || 0) - (+a[1] || 0));
+      });
+      const nameEl = w.querySelector('[class*="ItemPanel_itemName"] p');
+      out[i] = { rem, name: nameEl ? nameEl.textContent.trim() : `#${i}` };
+    }
+    return out;
+  }
+
+  function craftToast(msg, bad) {
+    document.querySelectorAll('.gcc-toast').forEach(t => t.remove());
+    const t = document.createElement('div');
+    t.className = 'gcc-toast' + (bad ? ' bad' : '');
+    t.textContent = msg;
+    t.style.bottom = `${bottomReserve() + 24}px`;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), bad ? 8000 : 5000);
+  }
+
+  function writeInventory(hub, changes) {
+    const before = hub.inventory || {};
+    const next = Object.assign({}, before);
+    for (const [id, v] of Object.entries(changes)) next[id] = Math.max(0, Math.round(v));
+    // Integrity: nothing but the named materials may differ.
+    for (const k of new Set([...Object.keys(before), ...Object.keys(next)])) {
+      if (k in changes) continue;
+      if ((before[k] || 0) !== (next[k] || 0)) return 'integrity check failed';
+    }
+    hub.setInventory(next, true);
+    return null;
+  }
+
+  function applyCraft() {
+    if (!craftPane) return;
+    const shown = craftPane.plan;
+    const again = craftPlan(shown.index);
+    if (again.error) { craftPane.error = again.error; renderCraftPane(); return; }
+    if (JSON.stringify(again.delta) !== JSON.stringify(shown.delta) || again.mora !== shown.mora) {
+      craftPane.plan = again;
+      craftPane.error = 'The planner changed while this was open. Check the list and apply again.';
+      renderCraftPane();
+      return;
+    }
+    const inv = again.hub.inventory || {};
+    if (!again.ignoreMora && (inv[10000] || 0) < again.mora) {
+      craftPane.error = `Not enough Mora: crafting costs ${again.mora.toLocaleString()}.`;
+      renderCraftPane();
+      return;
+    }
+    const changes = {};
+    const add = (id, n) => { if (!n) return; changes[id] = (id in changes ? changes[id] : (inv[id] || 0)) + n; };
+    for (const [id, d] of Object.entries(again.delta)) add(id, d);
+    for (const [id, n] of Object.entries(craftPane.bonus)) add(id, n);
+    if (again.mora) add(10000, -again.mora);
+    const beforeVals = {};
+    for (const id of Object.keys(changes)) beforeVals[id] = inv[id] || 0;
+    const remBefore = remainingByCard();
+    const err = writeInventory(again.hub, changes);
+    if (err) { craftPane.error = `Aborted — ${err}. Nothing was changed.`; renderCraftPane(); return; }
+    try {
+      localStorage.setItem(CRAFT_UNDO_KEY, JSON.stringify({ at: Date.now(), name: again.name, before: beforeVals, after: changes }));
+    } catch (e) { /* ignore */ }
+    const name = again.name;
+    closeCraftPane();
+    // After the planner re-allocates, say if anyone else lost coverage.
+    setTimeout(() => {
+      const remAfter = remainingByCard();
+      const worse = Object.keys(remAfter).filter(i => +i !== shown.index && remBefore[i] && remAfter[i].rem > remBefore[i].rem)
+        .map(i => remAfter[i].name);
+      craftToast(`Crafted for ${name}.` + (worse.length ? ` Now short on something: ${worse.join(', ')}.` : '') +
+        ' Undo from ⚙ More → Undo crafting.', worse.length > 0);
+    }, 900);
+  }
+
+  function craftUndoRecord() {
+    try {
+      const u = JSON.parse(localStorage.getItem(CRAFT_UNDO_KEY) || 'null');
+      return u && u.before && u.after ? u : null;
+    } catch (e) { return null; }
+  }
+  function undoCraft() {
+    const u = craftUndoRecord();
+    if (!u) { craftToast('No crafting to undo.'); return; }
+    const hub = plannerHub();
+    if (!hub) { craftToast('Could not reach the planner’s data. Nothing was done.', true); return; }
+    const inv = hub.inventory || {};
+    const changes = {};
+    let edited = 0;
+    for (const [id, after] of Object.entries(u.after)) {
+      if ((inv[id] || 0) !== Math.max(0, Math.round(after))) { edited++; continue; }
+      changes[id] = u.before[id] || 0;
+    }
+    if (!Object.keys(changes).length) { craftToast('Nothing to undo: those amounts were changed since.'); return; }
+    const err = writeInventory(hub, changes);
+    if (err) { craftToast(`Aborted — ${err}. Nothing was changed.`, true); return; }
+    try { localStorage.removeItem(CRAFT_UNDO_KEY); } catch (e) { /* ignore */ }
+    craftToast(`Undid crafting for ${u.name}.` + (edited ? ` (${edited} amount${edited === 1 ? '' : 's'} changed since, left as is)` : ''));
+  }
+
+  function renderCraftPane() {
+    if (!craftPane) return;
+    const { plan, body, ok } = craftPane;
+    const names = materialNames();
+    body.innerHTML = '';
+    const note = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; body.appendChild(d); };
+    if (plan.error) { note('gcc-err', plan.error); ok.disabled = true; return; }
+    if (!plan.families.length) {
+      note('gcc-empty', `Nothing to craft for ${plan.name}: no material on its card is counted as crafted right now.`);
+      ok.disabled = true;
+      return;
+    }
+    note('gcc-blurb', 'Crafts what this card already counts as crafted, without changing levels. Inventory set aside for other cards isn’t touched.');
+    const img = (m) => `/images/mats/${m.img}.png`;
+    const bg = (m) => `linear-gradient(160deg, ${RARITY_BG[m.stars] || RARITY_BG[2]})`;
+    const sec = document.createElement('div');
+    sec.className = 'gcc-sec';
+    sec.innerHTML = '<h4>Craft</h4>';
+    for (const f of plan.families) {
+      for (const r of f.tiers) {
+        if (!r.craft) continue;
+        const below = f.tiers[f.tiers.indexOf(r) - 1];
+        const row = document.createElement('div');
+        row.className = 'gcc-row';
+        row.innerHTML = `<i style="background-image:url('${img(r.mat)}'),${bg(r.mat)}"></i>` +
+          `<div><b>${r.craft} × ${escapeHtml(matLabel(r.mat, names))}</b>` +
+          `<small>from ${r.craft * 3} ${escapeHtml(below ? matLabel(below.mat, names) : '')}` +
+          `${!plan.ignoreMora && r.mat.cost ? ` · ${(r.craft * r.mat.cost).toLocaleString()} Mora` : ''}</small></div>`;
+        sec.appendChild(row);
+      }
+    }
+    body.appendChild(sec);
+
+    // Crafting bonuses: extra items some characters' passives give.
+    const bon = document.createElement('div');
+    bon.className = 'gcc-sec';
+    bon.innerHTML = '<h4>Crafting bonus</h4><p class="gcc-hint">Extra items you got back from crafting bonuses, if any.</p>';
+    const grid = document.createElement('div');
+    grid.className = 'gcc-bonus';
+    for (const f of plan.families) {
+      for (const r of f.tiers) {
+        const cell = document.createElement('label');
+        cell.className = 'gcc-bcell';
+        cell.title = matLabel(r.mat, names);
+        cell.innerHTML = `<i style="background-image:url('${img(r.mat)}'),${bg(r.mat)}"></i>`;
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.min = '0';
+        input.value = String(craftPane.bonus[r.id] || 0);
+        input.addEventListener('change', () => {
+          const n = Math.max(0, Math.floor(+input.value || 0));
+          if (n) craftPane.bonus[r.id] = n; else delete craftPane.bonus[r.id];
+          renderCraftPane();
+        });
+        cell.appendChild(input);
+        grid.appendChild(cell);
+      }
+    }
+    bon.appendChild(grid);
+    body.appendChild(bon);
+
+    // Inventory before -> after
+    const inv = plan.hub.inventory || {};
+    const totals = Object.assign({}, plan.delta);
+    for (const [id, n] of Object.entries(craftPane.bonus)) totals[id] = (totals[id] || 0) + n;
+    const ch = document.createElement('div');
+    ch.className = 'gcc-sec';
+    ch.innerHTML = '<h4>Inventory change</h4>';
+    const list = document.createElement('div');
+    list.className = 'gcc-list';
+    const rows = Object.entries(totals).filter(([, d]) => d);
+    for (const f of plan.families) {
+      for (const r of f.tiers) {
+        const d = totals[r.id];
+        if (!d) continue;
+        const now = inv[r.id] || 0;
+        list.insertAdjacentHTML('beforeend', `<span class="n">${escapeHtml(matLabel(r.mat, names))}</span>` +
+          `<span class="o">${now.toLocaleString()}</span><span class="w ${d > 0 ? 'up' : 'down'}">→ ${(now + d).toLocaleString()}</span>`);
+      }
+    }
+    if (plan.mora) {
+      const now = inv[10000] || 0;
+      list.insertAdjacentHTML('beforeend', `<span class="n">Mora</span><span class="o">${now.toLocaleString()}</span>` +
+        `<span class="w ${now >= plan.mora ? 'down' : 'bad'}">→ ${(now - plan.mora).toLocaleString()}</span>`);
+    }
+    ch.appendChild(list);
+    body.appendChild(ch);
+    if (!rows.length && !plan.mora) note('gcc-empty', 'No change.');
+    if (craftPane.error) note('gcc-err', craftPane.error);
+    const short = !plan.ignoreMora && (inv[10000] || 0) < plan.mora;
+    if (short) note('gcc-err', `Not enough Mora: crafting costs ${plan.mora.toLocaleString()}.`);
+    ok.disabled = short;
+  }
+
+  function onCraftKey(e) { if (craftPane && e.key === 'Escape') { e.stopImmediatePropagation(); closeCraftPane(); } }
+  function closeCraftPane() {
+    if (!craftPane) return;
+    craftPane.root.remove();
+    window.removeEventListener('keydown', onCraftKey, true);
+    craftPane = null;
+  }
+  function openCraftPane(index) {
+    closeCraftPane();
+    const plan = craftPlan(index);
+    const root = document.createElement('div');
+    root.className = 'gcc-root';
+    root.innerHTML = `<div class="gcc-win"><div class="gcc-head"><h2></h2></div><div class="gcc-body"></div>
+      <div class="gcc-foot"></div></div>`;
+    root.querySelector('h2').innerHTML = `<i class="gcc-alch"></i>Craft for ${escapeHtml(plan.name || 'this entry')}`;
+    const foot = root.querySelector('.gcc-foot');
+    const btn = (color, icon, title, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = title;
+      b.className = nc('ColorButton_button');
+      b.innerHTML = `<div class="${nc('ColorButton_glow')}"></div><div class="${nc('ColorButton_innerborder')}"></div>` +
+        `<div class="${nc('ColorButton_inner')}" style="background-color:${color}"></div>` +
+        `<div class="${nc('ColorButton_img')}"><div class="containedImage" style="background-image:url('${icon}')"></div></div>`;
+      b.addEventListener('click', fn);
+      foot.appendChild(b);
+      return b;
+    };
+    btn('rgb(252, 68, 69)', '/images/general/cross.png', 'Cancel (Esc)', closeCraftPane);
+    const ok = btn('rgb(20, 167, 108)', '/images/general/confirm.png', 'Craft', () => { if (!ok.disabled) applyCraft(); });
+    root.addEventListener('mousedown', (e) => { if (e.target === root) closeCraftPane(); });
+    document.body.appendChild(root);
+    root.style.paddingBottom = `${bottomReserve()}px`;
+    window.addEventListener('keydown', onCraftKey, true);
+    craftPane = { root, body: root.querySelector('.gcc-body'), ok, plan, bonus: {}, error: null };
+    renderCraftPane();
+  }
+
+  // The ⚗ button, next to the card's own Ascend button.
+  function ensureCraftButtons() {
+    const list = document.querySelector('[class*="Farm_itemList"]');
+    if (!list) return;
+    refreshLiveProps();
+    for (const w of list.querySelectorAll('[class*="ItemPanel_itemWrapper"]')) {
+      const item = w.querySelector('[class*="ItemPanel_item_"]') || w.querySelector('[class*="ItemPanel_item"]');
+      if (!item || item.querySelector('[data-gc-craft-btn]')) continue;
+      const asc = item.querySelector('[class*="ItemPanel_ascendButton"]');
+      if (!asc) continue;
+      const wrap = document.createElement('div');
+      wrap.className = asc.className.replace(/\S*ascendButton\S*/, '').trim() + ' gc-craft-btn';
+      wrap.setAttribute('data-gc-craft-btn', '1');
+      wrap.title = 'Craft for this character (no level change)';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = nc('CircleButton_button');
+      b.innerHTML = `<div class="${nc('CircleButton_glow')}"></div><div class="${nc('CircleButton_innerborder')}"></div>` +
+        `<div class="${nc('CircleButton_inner')}"></div><div class="${nc('CircleButton_img')}">` +
+        '<div class="containedImage" style="background-image:url(\'/images/general/alchemy.png\')"></div></div>';
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const p = findItemProps(w);
+        if (p && typeof p.index === 'number') openCraftPane(p.index);
+      });
+      wrap.appendChild(b);
+      item.appendChild(wrap);
+    }
+  }
+  if (S.craft) {
+    setInterval(ensureCraftButtons, 1500);
+    setTimeout(ensureCraftButtons, 800);
+    window.__gcCraft = tag({ open: openCraftPane, undo: undoCraft, canUndo: () => !!craftUndoRecord() });
+  }
 
   function renderMaterials() {
     if (!matOverlay) return;
@@ -6960,6 +7388,11 @@
       addItem('↶ Undo goal change', () => window.__gcGoals.undo(), !window.__gcGoals.canUndo());
       any = true;
     }
+    if (window.__gcCraft && typeof window.__gcCraft.undo === 'function') {
+      if (any && !goalsAvailable()) addSep();
+      addItem('↶ Undo crafting', () => window.__gcCraft.undo(), !window.__gcCraft.canUndo());
+      any = true;
+    }
     if (S.sections) {
       if (any) addSep();
       addItem('⇪ Export sections', exportState);
@@ -7914,7 +8347,7 @@
   };
   if (ON.goalsPane) run('Goal Presets', moduleGoals);
   // The Materials window lives in the roster module (shared dialog/tooltip helpers).
-  if (ON.roster || ON.materials) run('Roster / Materials', moduleRoster);
+  if (ON.roster || ON.materials || ON.craft) run('Roster / Materials / Crafting', moduleRoster);
   if (ON.artifacts) run('Artifact Goals', moduleArtifacts);
   // Section Organizer also owns the second row, scroll-wheel editing and
   // panel collapsing, so it runs when any of those is on.
