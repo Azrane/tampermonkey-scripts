@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.9.0
+// @version      1.9.1
 // @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.9.0';
+  const VERSION = '1.9.1';
 
   // ============================================================
   // 1. Settings
@@ -3962,7 +3962,9 @@
     // Overflowing Favor with no artifact goals to point at: a plain row.
     const favorTask = { key: 'a:event', kind: 'artifact', who: '', artKey: null, label: 'Artifact domain',
       sub: 'Artifacts', img: null, stars: 5, left: Infinity };
-    return { ents, wl, dl, daily: Math.max(0, +opt.dailyResin || 180), favorTask };
+    const leyTask = { key: 'l:event', kind: 'ley', who: '', label: 'Ley Line Outcrop',
+      sub: 'Blossom of Revelation or Wealth', img: null, glyph: '✦', stars: 4, left: Infinity };
+    return { ents, wl, dl, daily: Math.max(0, +opt.dailyResin || 180), favorTask, leyTask };
   }
 
   // Seven server days. Strict priority: each day, the top entry's open
@@ -3998,9 +4000,12 @@
         let dbl = Math.max(0, RP_EVENT_DOUBLES - (d === 0 ? rpDoublesUsed(s) : 0));
         const fits = (t) => t.kind === ev.kind && t.left > 0 &&
           (t.kind !== 'domain' || wd === 0 || t.days.includes(wd));
-        let cands = [];
+        const cands = [];
         for (const e of data.ents) cands.push(...e.tasks.filter(fits));
-        if (ev.kind === 'artifact' && !cands.length) cands = [data.favorTask];
+        // Ley lines and artifacts also get a plain row, so every doubled
+        // reward is planned even when nothing tracked needs it.
+        if (ev.kind === 'artifact') cands.push(data.favorTask);
+        if (ev.kind === 'ley') cands.push(data.leyTask);
         for (const t of cands) {
           if (dbl <= 0 || pool.o < 20) break;
           const n = Math.min(dbl, Math.ceil(t.left / 2), Math.floor(pool.o / 20));
@@ -4084,7 +4089,7 @@
     // Open the item box so the drops can be added straight away.
     if (task.kind === 'artifact') {
       if (task.artKey && window.__gcArtifacts && typeof window.__gcArtifacts.open === 'function') window.__gcArtifacts.open(task.artKey);
-    } else {
+    } else if (task.dlgImg) {
       openMaterialDialog(task.dlgImg, task.dlgName);
     }
   }
@@ -4227,6 +4232,7 @@
     const allTasks = new Map();
     for (const e of data.ents) for (const t of e.tasks) allTasks.set(t.key, t);
     allTasks.set(data.favorTask.key, data.favorTask);
+    allTasks.set(data.leyTask.key, data.leyTask);
 
     const grid = document.createElement('div');
     grid.className = 'rp-days';
@@ -4271,7 +4277,7 @@
       ic.style.backgroundImage = `url('/images/mats/${t.img}.png'), linear-gradient(160deg, ${RARITY_BG[t.stars] || RARITY_BG[4]})`;
     } else {
       ic.className = 'rp-art';
-      ic.textContent = '✿';
+      ic.textContent = t.glyph || '✿';
     }
     row.appendChild(ic);
     const mid = document.createElement('div');
