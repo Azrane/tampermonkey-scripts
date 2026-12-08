@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Missing Characters & Weapons
 // @namespace    https://genshin-center.com/
-// @version      1.0.1
+// @version      1.0.2
 // @description  A "Missing" button on the planner lists the characters and weapons that have no card in your planner. Add one through the site's own Add window, or hide the ones you don't want listed. Weapons show 5★ by default, with rarity and type filters and a search box.
 // @author       Azrane
 // @match        https://genshin-center.com/planner*
@@ -60,12 +60,14 @@
     return null;
   }
   function siteData() {
-    const hub = findProps(p => p.itemList && p.weapons && p.characters);
+    const hub = findProps(p => Array.isArray(p.selection) && p.weapons && p.characters);
     const page = findProps(p => p.__namespaces && p.__namespaces.weapons);
     if (!hub) return null;
     const ns = (page && page.__namespaces) || {};
+    // "selection" is the planner's cards. (itemList is everything ever added,
+    // with levels; it keeps an entry after its card is deleted.)
     const owned = { c: new Set(), w: new Set() };
-    for (const it of Object.values(hub.itemList || {})) {
+    for (const it of hub.selection) {
       if (!it || typeof it.itemId !== 'number') continue;
       if (it.type === 0) owned.c.add(it.itemId);
       else if (it.type === 1) owned.w.add(it.itemId);
