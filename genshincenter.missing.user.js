@@ -84,7 +84,7 @@
 
   // ---------- Styles ----------
   const css = `
-  .gcm-root { position: fixed; inset: 0; z-index: 9000; background: rgba(10,10,20,0.8); display: flex; align-items: center; justify-content: center;
+  .gcm-root { position: fixed; inset: 0; z-index: 99990; background: rgba(10,10,20,0.8); display: flex; align-items: center; justify-content: center;
     font-family: Montserrat, sans-serif; color: #ece5d8; }
   .gcm-root[hidden] { display: none; }
   .gcm-win { width: min(820px, calc(100vw - 16px)); height: min(760px, calc(100vh - 16px)); display: flex; flex-direction: column;
@@ -111,14 +111,14 @@
   .gcm-group h4 img { width: 20px; height: 20px; }
   .gcm-group h4 img.wt { border-radius: 50%; background: rgba(236,229,216,0.85); }
   .gcm-group h4 small { color: rgba(236,229,216,0.5); font-weight: 600; }
-  .gcm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+  .gcm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
   .gcm-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border-radius: 6px; background: rgba(0,0,0,0.22); min-width: 0; }
   .gcm-pic { width: 64px; height: 64px; border-radius: 6px; background-size: contain; background-position: center; background-repeat: no-repeat; position: relative; }
   .gcm-pic .st { position: absolute; left: 0; right: 0; bottom: -3px; text-align: center; font: 700 9px Montserrat, sans-serif; color: #ffd780; text-shadow: 0 1px 2px #000; }
   .gcm-name { font: 700 11px Montserrat, sans-serif; text-align: center; line-height: 1.2; min-height: 2.4em; max-width: 100%;
     overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .gcm-acts { display: flex; gap: 4px; }
-  .gcm-act { font: 700 11px Montserrat, sans-serif; padding: 3px 8px; border-radius: 10px; border: none; cursor: pointer; }
+  .gcm-act { font: 700 11px Montserrat, sans-serif; padding: 3px 7px; border-radius: 10px; border: none; cursor: pointer; white-space: nowrap; }
   .gcm-act.add { background: rgb(20,167,108); color: #fff; }
   .gcm-act.hide { background: rgba(219,207,184,0.18); color: #ece5d8; }
   .gcm-act:hover { filter: brightness(1.2); }
