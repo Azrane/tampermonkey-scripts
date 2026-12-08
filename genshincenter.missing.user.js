@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Missing Characters & Weapons
 // @namespace    https://genshin-center.com/
-// @version      1.0.0
+// @version      1.0.1
 // @description  A "Missing" button on the planner lists the characters and weapons that have no card in your planner. Add one through the site's own Add window, or hide the ones you don't want listed. Weapons show 5★ by default, with rarity and type filters and a search box.
 // @author       Azrane
 // @match        https://genshin-center.com/planner*
@@ -319,6 +319,9 @@
     while (Date.now() < end) { const v = fn(); if (v) return v; await sleep(100); }
     return null;
   }
+  // The site's picker (it has the "Add Custom …" tile) versus its form.
+  const isPicker = (m) => /Add Custom/.test(m.innerText || '');
+  const formOpen = () => modals().some(m => !isPicker(m));
   function closeButton(modal) {
     return [...modal.querySelectorAll('[class*="ColorButton_button"], button')].find(b => /cross/.test(b.innerHTML));
   }
@@ -347,13 +350,14 @@
     }
     target.scrollIntoView({ block: 'center' });
     target.click();
-    const form = await waitFor(() => modals().length >= 2 && modals()[modals().length - 1], 3000);
+    const form = await waitFor(formOpen, 3000);
     if (!form) return fail(`The site didn't open the form for ${it.name}.`);
-    // Wait for the form to close (✓ adds, ✗ cancels), then close the picker
-    // if the site left it open, and come back here.
-    await waitFor(() => modals().length < 2, 10 * 60 * 1000);
+    // The site closes its picker by itself a moment after the form opens, so
+    // watch the form, not the number of windows. When it closes (✓ adds,
+    // ✗ cancels), close the picker if it's still there and come back here.
+    await waitFor(() => !formOpen(), 10 * 60 * 1000);
     await sleep(300);
-    const left = modals()[0];
+    const left = modals().find(isPicker);
     if (left) { const c = closeButton(left); if (c) c.click(); }
     await waitFor(() => !modals().length, 3000);
     await sleep(300);
