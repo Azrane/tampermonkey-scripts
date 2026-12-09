@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.11.0
+// @version      1.12.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.11.0';
+  const VERSION = '1.12.0';
 
   // ============================================================
   // 1. Settings
@@ -211,6 +211,118 @@
   }
 
   // ============================================================
+  // 2b. Site layer
+  // ============================================================
+  // Everything the Toolkit reads from Genshin Center's internals goes through
+  // here, so a site update shows up in one place (the health check below)
+  // instead of as features quietly failing one by one.
+  const SITE = (() => {
+    function rootFiber() {
+      const cands = [document.getElementById('__next'), ...Array.from(document.body.children)];
+      for (const c of cands) {
+        if (!c) continue;
+        for (const k in c) {
+          if (!k.startsWith('__reactContainer$')) continue;
+          const f = c[k];
+          return (f && f.stateNode && f.stateNode.current) || f || null;
+        }
+      }
+      return null;
+    }
+    // First props object (depth-first over the live tree) passing test.
+    function findProps(test) {
+      const root = rootFiber();
+      if (!root) return null;
+      const stack = [root];
+      let steps = 0;
+      while (stack.length && steps < 400000) {
+        const f = stack.pop(); steps++;
+        const p = f.memoizedProps;
+        if (p && typeof p === 'object' && test(p)) return p;
+        if (f.sibling) stack.push(f.sibling);
+        if (f.child) stack.push(f.child);
+      }
+      return null;
+    }
+    // The planner's state holder (cards, inventory, options and their
+    // setters). Callers name the fields they rely on. Always a fresh read:
+    // React replaces this object on every render.
+    function hub(...keys) {
+      const need = keys.length ? keys : ['selection', 'setSelection'];
+      return findProps(p => need.every(k => p[k] !== undefined && p[k] !== null));
+    }
+    // Next.js page data: game data (characters, weapons, materials) and the
+    // localisation tables (__namespaces).
+    function pageProps() {
+      try {
+        if (window.__NEXT_DATA__) return window.__NEXT_DATA__.props.pageProps;
+        const tag = document.getElementById('__NEXT_DATA__');
+        if (tag) return JSON.parse(tag.textContent).props.pageProps;
+      } catch (e) { /* ignore */ }
+      return null;
+    }
+    function strings(ns) {
+      const pp = pageProps();
+      return (pp && pp.__namespaces && pp.__namespaces[ns]) || {};
+    }
+    function fiberOf(el) {
+      for (const k in el) if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) return el[k];
+      return null;
+    }
+
+    // ---- Health check ----
+    // Each entry: what the Toolkit relies on, and which features need it.
+    const CHECKS = [
+      { what: 'Planner cards', affects: 'Sections order sync, Set Goals, Roster',
+        test: () => { const h = hub('selection', 'setSelection', 'itemList'); return !!h && Array.isArray(h.selection) && typeof h.setSelection === 'function'; } },
+      { what: 'Inventory', affects: 'Materials window, Craft, Resin Plan',
+        test: () => { const h = hub('inventory', 'materials', 'setInventory'); return !!h && typeof h.setInventory === 'function'; } },
+      { what: 'Planner options', affects: 'Resin Plan (world/domain level, daily resin), AR 60 Mora',
+        test: () => { const h = hub('options', 'setOptions'); return !!h && typeof h.setOptions === 'function'; } },
+      { what: 'Game data', affects: 'names everywhere, Roster, Materials',
+        test: () => { const pp = pageProps(); return !!(pp && pp.characters && pp.weapons && pp.materials && pp.__namespaces); } },
+      { what: 'Card details', affects: 'Roster, Craft, Sections, Artifact Goals',
+        test: () => {
+          const w = document.querySelector('[class*="ItemPanel_itemWrapper"]');
+          if (!w) return null; // no cards: nothing to check
+          let f = fiberOf(w);
+          for (let d = 0; f && d < 12; d++, f = f.return) {
+            const p = f.memoizedProps;
+            if (p && typeof p.index === 'number' && p.item && p.current) return true;
+          }
+          return false;
+        } },
+      { what: 'Page styles', affects: 'buttons and windows that copy the site’s look',
+        test: () => ['ItemPanel_itemWrapper', 'ItemPanel_nameBar', 'CircleButton_button', 'ColorButton_button',
+          'RectButton_button', 'Window_modal', 'Input_inner'].every(c => !!nc(c)) }
+    ];
+    const health = { checkedAt: 0, results: [], problems: [] };
+    function check() {
+      const results = CHECKS.map(c => {
+        let ok;
+        try { ok = c.test(); } catch (e) { ok = false; }
+        return { what: c.what, affects: c.affects, ok };
+      });
+      health.checkedAt = Date.now();
+      health.results = results;
+      health.problems = results.filter(r => r.ok === false);
+      if (health.problems.length) {
+        console.warn('[gc-toolkit] Genshin Center seems to have changed; affected:', health.problems.map(p => `${p.what} (${p.affects})`).join('; '));
+      }
+      return health;
+    }
+    // Check once the planner has drawn its cards (or after 20s regardless).
+    const started = Date.now();
+    const wait = setInterval(() => {
+      if (document.querySelector('[class*="Farm_itemList"]') || Date.now() - started > 20000) {
+        clearInterval(wait);
+        setTimeout(check, 1500);
+      }
+    }, 500);
+    return { rootFiber, findProps, hub, pageProps, strings, fiberOf, check, health };
+  })();
+
+  // ============================================================
   // 3. Script Options panel
   // ============================================================
   const coreCss = `
@@ -218,6 +330,10 @@
       padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff; white-space: pre-line;
       background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
     .gct-toast.bad { background: rgba(160,60,20,0.97); }
+    .gcm-health { margin: 0 0 12px; padding: 10px 12px; border-radius: 6px; background: rgba(160,60,20,0.35); border: 1px solid rgba(255,150,90,0.6);
+      font: 600 13px/1.45 Montserrat, sans-serif; color: #ece5d8; }
+    .gcm-health b { color: #ffb86b; }
+    .gcm-health ul { margin: 6px 0 0 18px; padding: 0; }
     .gct-ask { position: fixed; inset: 0; z-index: 100001; background: rgba(10,10,20,0.75); display: flex; align-items: center; justify-content: center;
       font-family: Montserrat, sans-serif; }
     .gct-ask-win { width: min(440px, calc(100vw - 24px)); background: #1e2231; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
@@ -442,6 +558,20 @@
     // Page
     const pane = panel.pane;
     pane.innerHTML = '';
+    // Site health: say plainly if Genshin Center changed under us.
+    if (SITE.health.problems.length) {
+      const warn = document.createElement('div');
+      warn.className = 'gcm-health';
+      warn.innerHTML = '<b>Genshin Center seems to have changed.</b> These may not work until the Toolkit is updated:';
+      const ul = document.createElement('ul');
+      for (const p of SITE.health.problems) {
+        const li = document.createElement('li');
+        li.textContent = `${p.affects} (can't read: ${p.what})`;
+        ul.appendChild(li);
+      }
+      warn.appendChild(ul);
+      pane.appendChild(warn);
+    }
     const toggle = (k) => {
       const s = document.createElement('button');
       s.type = 'button';
@@ -729,35 +859,15 @@
   // Walk the COMMITTED fiber tree from the root container: a DOM node's own
   // fiber link can point at the stale double-buffer copy.
   function findHub() {
-    const cands = [document.getElementById('__next'), ...Array.from(document.body.children)];
-    for (const c of cands) {
-      if (!c) continue;
-      for (const k in c) {
-        if (!k.startsWith('__reactContainer$')) continue;
-        const f0 = c[k];
-        const root = (f0 && f0.stateNode && f0.stateNode.current) || f0;
-        const stack = [root];
-        let steps = 0;
-        while (stack.length && steps < 400000) {
-          const f = stack.pop(); steps++;
-          const p = f.memoizedProps;
-          if (p && typeof p === 'object' && Array.isArray(p.selection) &&
-              typeof p.setSelection === 'function' && p.itemList) return p;
-          if (f.sibling) stack.push(f.sibling);
-          if (f.child) stack.push(f.child);
-        }
-      }
-    }
-    return null;
+    return SITE.hub('selection', 'setSelection', 'itemList');
   }
 
+
   function namespaces() {
-    try {
-      const pp = window.__NEXT_DATA__ ? window.__NEXT_DATA__.props.pageProps
-        : JSON.parse(document.getElementById('__NEXT_DATA__').textContent).props.pageProps;
-      return (pp && pp.__namespaces) || {};
-    } catch (e) { return {}; }
+    const pp = SITE.pageProps();
+    return (pp && pp.__namespaces) || {};
   }
+
 
   // Everything we need about one selection entry, or null if it can't be read
   // (then it's left alone).
@@ -1456,17 +1566,9 @@
   let STATIC_DB = null;
   function buildStaticDb() {
     if (STATIC_DB) return STATIC_DB;
-    let payload = null;
-    try {
-      if (window.__NEXT_DATA__) payload = window.__NEXT_DATA__;
-      else {
-        const tag = document.getElementById('__NEXT_DATA__');
-        if (tag) payload = JSON.parse(tag.textContent);
-      }
-    } catch (e) { /* fall through */ }
     const chars = {}, weapons = {};
     try {
-      const pp = payload && payload.props && payload.props.pageProps;
+      const pp = SITE.pageProps();
       if (pp && pp.characters) {
         for (const id of Object.keys(pp.characters)) {
           const c = pp.characters[id];
@@ -1506,13 +1608,9 @@
   let MAT_INDEX = null; // { idToGroup: Map(matId->key), groups: Map(key->{key,label,category,memberIds:Set}) }
 
   function pagePropsBag() {
-    try {
-      if (window.__NEXT_DATA__) return window.__NEXT_DATA__.props.pageProps;
-      const tag = document.getElementById('__NEXT_DATA__');
-      if (tag) return JSON.parse(tag.textContent).props.pageProps;
-    } catch (e) { /* ignore */ }
-    return null;
+    return SITE.pageProps();
   }
+
   function materialNamesTable() {
     const pp = pagePropsBag();
     return (pp && pp.__namespaces && pp.__namespaces.materials) || {};
@@ -1600,15 +1698,9 @@
   }
 
   function liveRootFiber() {
-    const c = reactRootContainer();
-    for (const k in c) {
-      if (k.startsWith('__reactContainer$')) {
-        const f = c[k];
-        return (f && f.stateNode && f.stateNode.current) || f || null;
-      }
-    }
-    return null;
+    return SITE.rootFiber();
   }
+
 
   let LIVE_PROPS = { map: null, at: 0 };
   // Rebuild the wrapper -> props map. Entry points (scrapeAll etc.) call this
@@ -3899,20 +3991,10 @@
   // The planner's own options (world level, domain level, daily resin and
   // which activities count towards resin).
   function plannerOptions() {
-    const root = liveRootFiber();
-    if (!root) return null;
-    const stack = [root];
-    let steps = 0;
-    while (stack.length && steps < 400000) {
-      const f = stack.pop();
-      steps++;
-      const p = f.memoizedProps;
-      if (p && p.options && typeof p.setOptions === 'function') return p.options;
-      if (f.sibling) stack.push(f.sibling);
-      if (f.child) stack.push(f.child);
-    }
-    return null;
+    const h = SITE.hub('options', 'setOptions');
+    return h ? h.options : null;
   }
+
 
   // Everything still to farm, per active card, in priority order.
   function gatherResinTasks() {
@@ -4395,20 +4477,9 @@
   let craftPane = null;
 
   function plannerHub() {
-    const root = liveRootFiber();
-    if (!root) return null;
-    const stack = [root];
-    let steps = 0;
-    while (stack.length && steps < 400000) {
-      const f = stack.pop();
-      steps++;
-      const p = f.memoizedProps;
-      if (p && p.inventory && p.materials && typeof p.setInventory === 'function') return p;
-      if (f.sibling) stack.push(f.sibling);
-      if (f.child) stack.push(f.child);
-    }
-    return null;
+    return SITE.hub('inventory', 'materials', 'setInventory');
   }
+
 
   // Every active card's props, keyed by selection index.
   function liveCards() {
@@ -7400,18 +7471,9 @@
   // stale copy, whose props (selection, index) lag one render behind. The
   // container's root always points at the committed tree, so walk from there.
   function liveRootFiber() {
-    const cands = [document.getElementById('__next'), ...Array.from(document.body.children)];
-    for (const c of cands) {
-      if (!c) continue;
-      for (const k in c) {
-        if (k.startsWith('__reactContainer$')) {
-          const f = c[k];
-          return (f && f.stateNode && f.stateNode.current) || f || null;
-        }
-      }
-    }
-    return null;
+    return SITE.rootFiber();
   }
+
   function isCardProps(p) {
     return !!(p && typeof p === 'object' && typeof p.index === 'number' && p.item && p.current);
   }
@@ -8212,12 +8274,9 @@
   // instant React re-renders. The icon's opacity animates over ~0.3s (and
   // stalls in background tabs), so it's only a fallback.
   function pauseTitles() {
-    try {
-      const pp = window.__NEXT_DATA__ ? window.__NEXT_DATA__.props.pageProps
-        : JSON.parse(document.getElementById('__NEXT_DATA__').textContent).props.pageProps;
-      return (pp && pp.__namespaces && pp.__namespaces.general) || {};
-    } catch (e) { return {}; }
+    return SITE.strings('general');
   }
+
   function isItemPaused(wrapper) {
     const btn = wrapper.querySelector('[class*="ItemPanel_pauseButton"]');
     const title = btn ? (btn.getAttribute('title') || '').trim() : '';
@@ -8575,6 +8634,13 @@
   // panel collapsing, so it runs when any of those is on.
   if (ON.sections || ON.row || ON.wheel || ON.panelCollapse) run('Section Organizer', moduleSections);
 
-  window.__gcToolkit = { version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel };
+  // selfTest(): re-run the site checks and list each (ok / PROBLEM / n/a).
+  const selfTest = () => {
+    const h = SITE.check();
+    const rows = h.results.map(r => ({ check: r.what, status: r.ok === null ? 'n/a' : r.ok ? 'ok' : 'PROBLEM', affects: r.affects }));
+    try { console.table(rows); } catch (e) { /* ignore */ }
+    return rows;
+  };
+  window.__gcToolkit = { version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel, selfTest, site: SITE };
   console.log(`[gc-toolkit] v${VERSION} loaded — on: ${ALL_OPTIONS.filter(o => ON[o.key] === true).map(o => o.key).join(', ')}`);
 })();
