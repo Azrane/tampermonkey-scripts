@@ -173,10 +173,62 @@
   }
   function cls(own, ...natives) { return [own, ...natives.map(nc)].filter(Boolean).join(' '); }
 
+  // In-page messages and confirmations, instead of the browser's pop-ups.
+  function notify(msg, bad) {
+    document.querySelectorAll('.gct-toast').forEach(t => t.remove());
+    const t = document.createElement('div');
+    t.className = 'gct-toast' + (bad ? ' bad' : '');
+    t.textContent = msg;
+    t.title = 'Click to dismiss';
+    t.style.bottom = `${bottomReserve() + 24}px`;
+    t.addEventListener('click', () => t.remove());
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), bad ? 9000 : 5000);
+  }
+  const notifyBad = (msg) => notify(msg, true);
+  // Ask before something big. Resolves true only if "ok" is clicked;
+  // Cancel, Escape or a click outside resolve false.
+  function askConfirm({ title, body, ok = 'Continue', danger = false }) {
+    return new Promise((resolve) => {
+      const root = document.createElement('div');
+      root.className = 'gct-ask';
+      root.innerHTML = '<div class="gct-ask-win" role="dialog" aria-modal="true"><h3></h3><div class="gct-ask-body"></div>' +
+        '<div class="gct-ask-btns"><button type="button" class="no">Cancel</button><button type="button" class="yes"></button></div></div>';
+      root.querySelector('h3').textContent = title;
+      root.querySelector('.gct-ask-body').textContent = body || '';
+      const yes = root.querySelector('.yes');
+      yes.textContent = ok;
+      if (danger) yes.classList.add('danger');
+      const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+      const done = (v) => { root.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+      root.addEventListener('click', (e) => { if (e.target === root) done(false); });
+      root.querySelector('.no').addEventListener('click', () => done(false));
+      yes.addEventListener('click', () => done(true));
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(root);
+      root.querySelector('.no').focus();
+    });
+  }
+
   // ============================================================
   // 3. Script Options panel
   // ============================================================
   const coreCss = `
+    .gct-toast { position: fixed; left: 50%; transform: translateX(-50%); z-index: 100002; max-width: min(540px, 92vw); cursor: pointer;
+      padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff; white-space: pre-line;
+      background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
+    .gct-toast.bad { background: rgba(160,60,20,0.97); }
+    .gct-ask { position: fixed; inset: 0; z-index: 100001; background: rgba(10,10,20,0.75); display: flex; align-items: center; justify-content: center;
+      font-family: Montserrat, sans-serif; }
+    .gct-ask-win { width: min(440px, calc(100vw - 24px)); background: #1e2231; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 0 0 12px rgba(0,0,0,0.9); padding: 16px 18px 14px; color: #ece5d8; }
+    .gct-ask-win h3 { margin: 0 0 8px; font: 700 16px Montserrat, sans-serif; color: #ffd780; }
+    .gct-ask-body { font: 600 13px/1.5 Montserrat, sans-serif; white-space: pre-line; color: rgba(236,229,216,0.9); max-height: 50vh; overflow: auto; }
+    .gct-ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .gct-ask-btns button { font: 700 13px Montserrat, sans-serif; padding: 6px 14px; border-radius: 15px; border: none; cursor: pointer; }
+    .gct-ask-btns .no { background: rgba(219,207,184,0.18); color: #ece5d8; }
+    .gct-ask-btns .yes { background: rgb(20,167,108); color: #fff; }
+    .gct-ask-btns .yes.danger { background: rgb(252,68,69); }
     .gcm-root { position: fixed; inset: 0; z-index: 10000; font-family: Montserrat, Helvetica, Arial, sans-serif; color: #ccc; }
     .gcm-root * { box-sizing: border-box; }
     .gcm-root h3, .gcm-root h4, .gcm-root p { margin: 0; }
@@ -2399,10 +2451,6 @@
     .gcc-err { text-align: center; font-size: 13px; font-weight: 600; color: #ff8a8a; margin-top: 6px; }
     .gcc-foot { display: flex; justify-content: center; gap: 70px; padding: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
     .gcc-foot button[disabled] { opacity: 0.35; cursor: default; }
-    .gcc-toast { position: fixed; left: 50%; transform: translateX(-50%); z-index: 100000; max-width: min(540px, 92vw);
-      padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff;
-      background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
-    .gcc-toast.bad { background: rgba(160,60,20,0.97); }
     /* --- Resin Plan --- */
     .rp-counter { margin: 12px 14px 0; padding: 10px 12px; border-radius: 6px; background: rgba(30,34,49,0.92);
       border: 1px solid rgba(255,255,255,0.07); box-shadow: 0 0 4px rgba(0,0,0,0.8);
@@ -2935,13 +2983,13 @@
   function openCardDialog(row, kind) {
     const el = liveWrapperFor(row);
     if (!el || !el.isConnected) {
-      alert(`${row.name}'s card isn't on the page right now.\n\n` +
+      notifyBad(`${row.name}'s card isn't on the page right now.\n\n` +
             'Paused entries are hidden when Inactive Panel Options is set to "Hide" — use "Load hidden" first.');
       return;
     }
     const btn = el.querySelector(`[class*="ItemPanel_${kind}Button"] button`);
     if (!btn) {
-      alert(`${row.name} has no ${kind === 'edit' ? 'Edit' : 'Ascend'} button on its card.`);
+      notifyBad(`${row.name} has no ${kind === 'edit' ? 'Edit' : 'Ascend'} button on its card.`);
       return;
     }
     btn.click();
@@ -2981,7 +3029,7 @@
 
   async function loadHidden() {
     if (getInactivePanelMode() !== 'Hide') return;
-    if (!setInactivePanelMode('End')) { alert('Could not change the Inactive Panel Options setting.'); return; }
+    if (!setInactivePanelMode('End')) { notifyBad('Could not change the Inactive Panel Options setting.'); return; }
     restoreHideMode = 'Hide';
     await new Promise(r => setTimeout(r, 280));
     // Revealed entries are all paused — don't let the status filter re-hide them.
@@ -3107,9 +3155,9 @@
   function openPanelView(rows, label) {
     if (panelView) closePanelView(false);
     const list = document.querySelector('[class*="Farm_itemList"]');
-    if (!list) { alert('Planner list not found.'); return; }
+    if (!list) { notifyBad('Planner list not found.'); return; }
     const usable = rows.filter(r => r.wrapper && r.wrapper.isConnected);
-    if (!usable.length) { alert('Nothing to show.'); return; }
+    if (!usable.length) { notifyBad('Nothing to show.'); return; }
 
     // Measure now — once slots are hidden their width collapses to 0.
     const measured = measureSiteCardWidth(list);
@@ -4464,15 +4512,7 @@
     return out;
   }
 
-  function craftToast(msg, bad) {
-    document.querySelectorAll('.gcc-toast').forEach(t => t.remove());
-    const t = document.createElement('div');
-    t.className = 'gcc-toast' + (bad ? ' bad' : '');
-    t.textContent = msg;
-    t.style.bottom = `${bottomReserve() + 24}px`;
-    document.body.appendChild(t);
-    setTimeout(() => t.remove(), bad ? 8000 : 5000);
-  }
+  function craftToast(msg, bad) { notify(msg, bad); }
 
   function writeInventory(hub, changes) {
     const before = hub.inventory || {};
@@ -7267,7 +7307,7 @@
       ok.textContent = opts.confirmLabel || 'OK';
       ok.addEventListener('click', () => {
         // onConfirm returns true to close, false/undefined-with-error to stay open
-        if (opts.onConfirm(ta.value) !== false) close();
+        Promise.resolve(opts.onConfirm(ta.value)).then((r) => { if (r !== false) close(); });
       });
       buttons.appendChild(ok);
     }
@@ -7314,22 +7354,22 @@
       value: '',
       readonly: false,
       confirmLabel: 'Import',
-      onConfirm: (raw) => {
+      onConfirm: async (raw) => {
         if (!raw || !raw.trim()) return false;
         let parsed;
         try {
           parsed = JSON.parse(raw.trim());
         } catch (e) {
-          alert('Import failed: that isn\'t valid JSON.\n(If you pasted from a source that wraps lines, make sure nothing got cut off.)');
+          notifyBad('Import failed: that isn\'t valid JSON.\n(If you pasted from a source that wraps lines, make sure nothing got cut off.)');
           return false;
         }
         if (!parsed || parsed.gcSectionsExport !== 2 || !parsed.data) {
-          alert('Import failed: unrecognized format. Use data from this script\'s Export.');
+          notifyBad('Import failed: unrecognized format. Use data from this script\'s Export.');
           return false;
         }
         const incoming = sanitizeProfileState(parsed.data);
         const summary = `${incoming.sections.length} section(s), ${Object.keys(incoming.assignments).length} assignment(s)`;
-        if (!confirm(`Import ${summary}?\nThis replaces this profile's current sections and assignments.`)) return false;
+        if (!(await askConfirm({ title: `Import ${summary}?`, body: 'This replaces this profile’s current sections and assignments.', ok: 'Import', danger: true }))) return false;
         state.sections = incoming.sections;
         state.assignments = incoming.assignments;
         saveState();
@@ -7441,11 +7481,11 @@
   async function syncOrderToPlanner() {
     const hub = findSelectionHub();
     if (!hub) {
-      alert('Could not reach the planner\u2019s roster state.\nThe site may have changed; order sync is unavailable.');
+      notifyBad('Could not reach the planner\u2019s roster state.\nThe site may have changed; order sync is unavailable.');
       return;
     }
     if (state.sections.length === 0) {
-      alert('No sections to sync. Create a section and assign some items first.');
+      notifyBad('No sections to sync. Create a section and assign some items first.');
       return;
     }
 
@@ -7453,7 +7493,7 @@
     let restoreMode = null;
     if (getInactivePanelMode() === 'Hide') {
       if (!setInactivePanelMode('End')) {
-        alert('Could not temporarily change "Inactive Panel Options".\nSet it to Priority or End and try again.');
+        notifyBad('Could not temporarily change "Inactive Panel Options".\nSet it to Priority or End and try again.');
         return;
       }
       restoreMode = 'Hide';
@@ -7467,7 +7507,7 @@
 
     if (items.length !== n) {
       finish();
-      alert(`Aborted — safety check failed.\n\nThe planner holds ${n} entries but only ${items.length} are on screen. ` +
+      notifyBad(`Aborted — safety check failed.\n\nThe planner holds ${n} entries but only ${items.length} are on screen. ` +
             'Nothing was changed.');
       return;
     }
@@ -7478,7 +7518,7 @@
       const idx = cardSelectionIndex(it.wrapper);
       if (idx === null) {
         finish();
-        alert('Aborted — could not read a card\u2019s planner position. Nothing was changed.');
+        notifyBad('Aborted — could not read a card\u2019s planner position. Nothing was changed.');
         return;
       }
       entries.push({ key: it.key, idx });
@@ -7498,24 +7538,29 @@
 
     if (!isPermutation(newOrder, n)) {
       finish();
-      alert('Aborted — the computed order failed its integrity check. Nothing was changed.');
+      notifyBad('Aborted — the computed order failed its integrity check. Nothing was changed.');
       return;
     }
 
     const summary = state.sections
       .map(s => `  ${s.name}: ${bySection.get(s.id).length}`)
       .join('\n') + `\n  (unassigned): ${unassigned.length}`;
-    if (!confirm(`Reorder all ${n} planner entries to match your sections?\n\n${summary}\n\n` +
-                 'This changes the site\u2019s own order (what Manage Priority controls).\n' +
-                 'You can revert with "Undo order sync".')) {
+    const go = await askConfirm({
+      title: `Reorder all ${n} planner entries to match your sections?`,
+      body: `${summary}\n\nThis changes the site’s own order (what Manage Priority controls). You can revert with “Undo order sync”.`,
+      ok: 'Reorder'
+    });
+    // The planner could have changed while the box was open: check again.
+    if (!go || !Array.isArray(hub.selection) || hub.selection.length !== n) {
       finish();
+      if (go) notifyBad('The planner changed while you were deciding. Nothing was changed; try again.');
       return;
     }
 
     const next = newOrder.map(i => hub.selection[i]);
     if (next.length !== n || next.some(e => e === undefined)) {
       finish();
-      alert('Aborted — the reordered list did not match the original length. Nothing was changed.');
+      notifyBad('Aborted — the reordered list did not match the original length. Nothing was changed.');
       return;
     }
 
@@ -7531,33 +7576,34 @@
     setTimeout(() => scheduleRender(true), 250);
   }
 
-  function undoOrderSync() {
+  async function undoOrderSync() {
     const hub = findSelectionHub();
-    if (!hub) { alert('Could not reach the planner\u2019s roster state.'); return; }
+    if (!hub) { notifyBad('Could not reach the planner\u2019s roster state.'); return; }
     let saved;
     try { saved = JSON.parse(localStorage.getItem(ORDER_BACKUP_KEY) || 'null'); }
     catch (e) { saved = null; }
-    if (!saved || !Array.isArray(saved.order)) { alert('No order sync to undo.'); return; }
+    if (!saved || !Array.isArray(saved.order)) { notifyBad('No order sync to undo.'); return; }
 
     const n = hub.selection.length;
     if (saved.order.length !== n) {
-      alert(`Cannot undo — the planner now holds ${n} entries but the saved order covers ${saved.order.length}. ` +
+      notifyBad(`Cannot undo — the planner now holds ${n} entries but the saved order covers ${saved.order.length}. ` +
             'Entries were added or removed since the sync, so reverting could misplace them.');
       return;
     }
-    if (!isPermutation(saved.order, n)) { alert('Cannot undo — saved order failed its integrity check.'); return; }
+    if (!isPermutation(saved.order, n)) { notifyBad('Cannot undo — saved order failed its integrity check.'); return; }
 
     // current[j] === previous[order[j]], so previous[i] === current[inverse[i]]
     const inverse = new Array(n);
     for (let j = 0; j < n; j++) inverse[saved.order[j]] = j;
-    if (!isPermutation(inverse, n)) { alert('Cannot undo — inverse order failed its integrity check.'); return; }
+    if (!isPermutation(inverse, n)) { notifyBad('Cannot undo — inverse order failed its integrity check.'); return; }
 
     const restored = inverse.map(j => hub.selection[j]);
     if (restored.length !== n || restored.some(e => e === undefined)) {
-      alert('Cannot undo — restored list length mismatch. Nothing was changed.');
+      notifyBad('Cannot undo — restored list length mismatch. Nothing was changed.');
       return;
     }
-    if (!confirm(`Revert all ${n} planner entries to the order from before the last sync?`)) return;
+    if (!(await askConfirm({ title: 'Undo order sync?', body: `Put all ${n} planner entries back in the order from before the last sync.`, ok: 'Undo sync' }))) return;
+    if (!Array.isArray(hub.selection) || hub.selection.length !== n) { notifyBad('The planner changed while you were deciding. Nothing was changed.'); return; }
 
     hub.setSelection(restored);
     localStorage.removeItem(ORDER_BACKUP_KEY);
@@ -8271,7 +8317,7 @@
 
     if (allTargetKeys.length === 0) {
       if (restoreMode) setInactivePanelMode(restoreMode);
-      alert('No matching items found.\nClick the "+ Add to Section" badge on a character or weapon to assign it to a section.');
+      notifyBad('No matching items found.\nClick the "+ Add to Section" badge on a character or weapon to assign it to a section.');
       return;
     }
 
