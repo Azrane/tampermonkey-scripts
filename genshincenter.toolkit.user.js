@@ -210,6 +210,48 @@
     });
   }
 
+  // ---- One background clock ----
+  // Background jobs share one timer. Nothing runs while the tab is hidden.
+  // Jobs marked onChange are skipped unless the page changed since they last
+  // ran (cards added or re-rendered, a pause toggled, …), with a 10s safety
+  // net. The watcher covers the planner app and the page's top level, not
+  // ads deep inside other containers.
+  const CLOCK = (() => {
+    const jobs = [];
+    let stamp = 1;
+    const mo = new MutationObserver(() => { stamp++; });
+    let watching = null;
+    function watch() {
+      const app = document.getElementById('__next');
+      if (!app || watching === app) return;
+      mo.disconnect();
+      mo.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
+      mo.observe(document.body, { childList: true });
+      watching = app;
+      stamp++;
+    }
+    function tick() {
+      if (document.hidden) return;
+      watch();
+      const now = Date.now();
+      for (const j of jobs) {
+        if (now - j.last < j.ms) continue;
+        if (j.onChange && j.seen === stamp && now - j.last < 10000) continue;
+        j.last = now;
+        j.seen = stamp;
+        try { j.fn(); } catch (e) { console.error(`[gc-toolkit] background job "${j.name}" failed`, e); }
+      }
+    }
+    setInterval(tick, 250);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { stamp++; tick(); } });
+    window.addEventListener('popstate', () => { stamp++; });
+    return {
+      every(ms, fn, opts) { jobs.push({ ms, fn, onChange: !!(opts && opts.onChange), name: (opts && opts.name) || fn.name || 'job', last: 0, seen: 0 }); },
+      changed() { stamp++; },
+      jobs: () => jobs.map(j => ({ name: j.name, ms: j.ms, onChange: j.onChange }))
+    };
+  })();
+
   // ============================================================
   // 2b. Site layer
   // ============================================================
@@ -779,7 +821,7 @@
       h.insertAdjacentElement('afterend', link);
     }
   }
-  setInterval(ensureOptionsLink, 1000);
+  CLOCK.every(1000, ensureOptionsLink, { onChange: true });
   setTimeout(ensureOptionsLink, 300);
 
   // ============================================================
@@ -4453,7 +4495,7 @@
   }
 
   // Keep the Original count and "full in" ticking while the tab is open.
-  setInterval(() => {
+  CLOCK.every(30000, function resinCounter() {
     if (!matOverlay || matTab !== 'resin') return;
     const inp = matOverlay.querySelector('input[data-rp="original"]');
     if (!inp || document.activeElement === inp) return;
@@ -4461,7 +4503,7 @@
     if (String(s.original) !== inp.value) { rpSave(s); inp.value = String(s.original); }
     const f = matOverlay.querySelector('.rp-full');
     if (f) f.textContent = `+1 every 8 min · ${rpFullIn(s)}`;
-  }, 30000);
+  });
 
   // ============================================================
   // Craft for this character (⚗ on each card)
@@ -4815,7 +4857,7 @@
   function ensureCraftButtons() {
     const list = document.querySelector('[class*="Farm_itemList"]');
     if (!list) return;
-    refreshLiveProps();
+    // No tree read here: the card's data is only needed when it's clicked.
     for (const w of list.querySelectorAll('[class*="ItemPanel_itemWrapper"]')) {
       const item = w.querySelector('[class*="ItemPanel_item_"]') || w.querySelector('[class*="ItemPanel_item"]');
       if (!item || item.querySelector('[data-gc-craft-btn]')) continue;
@@ -4841,7 +4883,7 @@
     }
   }
   if (S.craft) {
-    setInterval(ensureCraftButtons, 1500);
+    CLOCK.every(1500, ensureCraftButtons, { onChange: true });
     setTimeout(ensureCraftButtons, 800);
     window.__gcCraft = tag({ open: openCraftPane, undo: undoCraft, canUndo: () => !!craftUndoRecord() });
   }
@@ -5457,7 +5499,7 @@
   menuObserver.observe(document.body, { childList: true, subtree: true });
 
   syncTrigger();
-  setInterval(syncTrigger, 1500);
+  CLOCK.every(1500, syncTrigger, { onChange: true });
 
   // Alt+R (roster) and Alt+M (materials). Match the physical key: on macOS
   // Option+R produces e.key '®', not 'r'.
@@ -6587,10 +6629,10 @@
   }
 
   switchToProfile(detectProfileKey());
-  setInterval(() => {
+  CLOCK.every(2000, function artifactsProfile() {
     const key = detectProfileKey();
     if (key !== currentProfileKey) { switchToProfile(key); scheduleApply(); }
-  }, 2000);
+  }, { onChange: true });
 
   const observer = new MutationObserver((mutations) => {
     if (Date.now() < suppressUntil) return;
@@ -6617,13 +6659,13 @@
 
   // SPA nav
   let lastUrl = location.href;
-  setInterval(() => {
+  CLOCK.every(1000, function artifactsNav() {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       setTimeout(scheduleApply, 400);
       setTimeout(scheduleApply, 1200);
     }
-  }, 1000);
+  }, { onChange: true });
 
   // ============================================================
   // Debug / integration handle
@@ -6796,13 +6838,13 @@
 
   // Poll for profile switches (the header updates when the user changes
   // profile in account settings — no reliable event to hook).
-  setInterval(() => {
+  CLOCK.every(2000, function sectionsProfile() {
     const key = detectProfileKey();
     if (key !== currentProfileKey) {
       switchToProfile(key);
       scheduleRender(true);
     }
-  }, 2000);
+  }, { onChange: true });
 
   function genId() {
     return 'sec-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
@@ -7920,10 +7962,7 @@
 
   // Re-check periodically: React can re-render the site's buttons without
   // touching the item list, and the window can be resized. Cheap and idempotent.
-  setInterval(() => {
-    try { ensureButtonRows(); }
-    catch (e) { console.error('[gc-sections] button row error', e); }
-  }, 1500);
+  CLOCK.every(1500, ensureButtonRows, { onChange: true });
 
   // ---------- Per-item badge ----------
   // A round button on the card's name bar (right side, beside pause) with
@@ -7984,7 +8023,7 @@
       }
     }
   }
-  if (S.sections) setInterval(updateBadgePausedStates, 600);
+  if (S.sections) CLOCK.every(600, updateBadgePausedStates, { onChange: true });
 
   // ---------- Panel collapse (Summary / Schedule) ----------
   // Global (profile-independent) UI preference. React re-renders these
@@ -8087,7 +8126,7 @@
     }
   }
   if (S.panelCollapse) {
-    setInterval(applyPanelCollapses, 700);
+    CLOCK.every(700, applyPanelCollapses, { onChange: true });
     setTimeout(applyPanelCollapses, 800);
   }
 
@@ -8258,11 +8297,11 @@
     window.addEventListener('resize', queueBoxes);
     let observedList = null;
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(queueBoxes) : null;
-    setInterval(() => {
+    CLOCK.every(1000, function sectionBoxes() {
       const list = getItemList();
       if (ro && list && list !== observedList) { if (observedList) ro.unobserve(observedList); ro.observe(list); observedList = list; }
-      try { layoutSectionBoxes(); } catch (e) { /* ignore */ }
-    }, 1000);
+      layoutSectionBoxes();
+    }, { onChange: true });
   }
 
   // ---------- Pause / Resume ----------
@@ -8585,13 +8624,13 @@
 
   // SPA navigation detection
   let lastUrl = location.href;
-  setInterval(() => {
+  CLOCK.every(1000, function sectionsNav() {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       setTimeout(() => scheduleRender(false), 300);
       setTimeout(() => scheduleRender(false), 1200);
     }
-  }, 1000);
+  }, { onChange: true });
 
   // Expose a tiny debug handle
   window.__gcSections = tag({
@@ -8641,6 +8680,6 @@
     try { console.table(rows); } catch (e) { /* ignore */ }
     return rows;
   };
-  window.__gcToolkit = { version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel, selfTest, site: SITE };
+  window.__gcToolkit = { clock: CLOCK, version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel, selfTest, site: SITE };
   console.log(`[gc-toolkit] v${VERSION} loaded — on: ${ALL_OPTIONS.filter(o => ON[o.key] === true).map(o => o.key).join(', ')}`);
 })();
