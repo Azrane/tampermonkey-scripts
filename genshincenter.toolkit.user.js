@@ -2,7 +2,7 @@
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
 // @version      1.11.0
-// @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
+// @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
 // @match        https://genshin-center.com/*/planner*
@@ -5259,9 +5259,6 @@
   // ============================================================
   // Trigger: cooperate with the sections script when it's present
   // ============================================================
-  function sectionsScriptPresent() {
-    return !!document.querySelector('[data-gc-tools-btn], [data-gc-tools-icon-btn]');
-  }
   function cloneButtonFrom(existing, partPrefixes, labelText) {
     const btn = document.createElement('button');
     btn.className = existing.className;
