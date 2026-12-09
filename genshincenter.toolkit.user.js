@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.11.0
-// @description  All Genshin Center planner add-ons in one script, each switchable in "Script Options" (under "More Options" in the planner sidebar): Section Organizer (sections, second button row, scroll-wheel inventory, collapsible panels, order sync), Roster tables, Artifact Goals, Goal Presets, and an Adventure Rank 60 leyline-mora option. Replaces the four separate scripts; keeps all their saved data.
+// @version      1.12.0
+// @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
 // @match        https://genshin-center.com/*/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.11.0';
+  const VERSION = '1.12.0';
 
   // ============================================================
   // 1. Settings
@@ -173,10 +173,228 @@
   }
   function cls(own, ...natives) { return [own, ...natives.map(nc)].filter(Boolean).join(' '); }
 
+  // In-page messages and confirmations, instead of the browser's pop-ups.
+  function notify(msg, bad) {
+    document.querySelectorAll('.gct-toast').forEach(t => t.remove());
+    const t = document.createElement('div');
+    t.className = 'gct-toast' + (bad ? ' bad' : '');
+    t.textContent = msg;
+    t.title = 'Click to dismiss';
+    t.style.bottom = `${bottomReserve() + 24}px`;
+    t.addEventListener('click', () => t.remove());
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), bad ? 9000 : 5000);
+  }
+  const notifyBad = (msg) => notify(msg, true);
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  // Start one part of a module on its own, so a failure there doesn't stop
+  // the module's other parts from starting.
+  function part(name, fn) {
+    try { fn(); } catch (e) { console.error(`[gc-toolkit] ${name} failed to start`, e); }
+  }
+  // Ask before something big. Resolves true only if "ok" is clicked;
+  // Cancel, Escape or a click outside resolve false.
+  function askConfirm({ title, body, ok = 'Continue', danger = false }) {
+    return new Promise((resolve) => {
+      const root = document.createElement('div');
+      root.className = 'gct-ask';
+      root.innerHTML = '<div class="gct-ask-win" role="dialog" aria-modal="true"><h3></h3><div class="gct-ask-body"></div>' +
+        '<div class="gct-ask-btns"><button type="button" class="no">Cancel</button><button type="button" class="yes"></button></div></div>';
+      root.querySelector('h3').textContent = title;
+      root.querySelector('.gct-ask-body').textContent = body || '';
+      const yes = root.querySelector('.yes');
+      yes.textContent = ok;
+      if (danger) yes.classList.add('danger');
+      const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+      const done = (v) => { root.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+      root.addEventListener('click', (e) => { if (e.target === root) done(false); });
+      root.querySelector('.no').addEventListener('click', () => done(false));
+      yes.addEventListener('click', () => done(true));
+      document.addEventListener('keydown', onKey, true);
+      document.body.appendChild(root);
+      root.querySelector('.no').focus();
+    });
+  }
+
+  // ---- One background clock ----
+  // Background jobs share one timer. Nothing runs while the tab is hidden.
+  // Jobs marked onChange are skipped unless the page changed since they last
+  // ran (cards added or re-rendered, a pause toggled, …), with a 10s safety
+  // net. The watcher covers the planner app and the page's top level, not
+  // ads deep inside other containers.
+  const CLOCK = (() => {
+    const jobs = [];
+    let stamp = 1;
+    const mo = new MutationObserver(() => { stamp++; });
+    let watching = null;
+    function watch() {
+      const app = document.getElementById('__next');
+      if (!app || watching === app) return;
+      mo.disconnect();
+      mo.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ['title'] });
+      mo.observe(document.body, { childList: true });
+      watching = app;
+      stamp++;
+    }
+    function tick() {
+      if (document.hidden) return;
+      watch();
+      const now = Date.now();
+      for (const j of jobs) {
+        if (now - j.last < j.ms) continue;
+        if (j.onChange && j.seen === stamp && now - j.last < 10000) continue;
+        j.last = now;
+        j.seen = stamp;
+        try { j.fn(); } catch (e) { console.error(`[gc-toolkit] background job "${j.name}" failed`, e); }
+      }
+    }
+    setInterval(tick, 250);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { stamp++; tick(); } });
+    window.addEventListener('popstate', () => { stamp++; });
+    return {
+      every(ms, fn, opts) { jobs.push({ ms, fn, onChange: !!(opts && opts.onChange), name: (opts && opts.name) || fn.name || 'job', last: 0, seen: 0 }); },
+      changed() { stamp++; },
+      jobs: () => jobs.map(j => ({ name: j.name, ms: j.ms, onChange: j.onChange }))
+    };
+  })();
+
+  // ============================================================
+  // 2b. Site layer
+  // ============================================================
+  // Everything the Toolkit reads from Genshin Center's internals goes through
+  // here, so a site update shows up in one place (the health check below)
+  // instead of as features quietly failing one by one.
+  const SITE = (() => {
+    function rootFiber() {
+      const cands = [document.getElementById('__next'), ...Array.from(document.body.children)];
+      for (const c of cands) {
+        if (!c) continue;
+        for (const k in c) {
+          if (!k.startsWith('__reactContainer$')) continue;
+          const f = c[k];
+          return (f && f.stateNode && f.stateNode.current) || f || null;
+        }
+      }
+      return null;
+    }
+    // First props object (depth-first over the live tree) passing test.
+    function findProps(test) {
+      const root = rootFiber();
+      if (!root) return null;
+      const stack = [root];
+      let steps = 0;
+      while (stack.length && steps < 400000) {
+        const f = stack.pop(); steps++;
+        const p = f.memoizedProps;
+        if (p && typeof p === 'object' && test(p)) return p;
+        if (f.sibling) stack.push(f.sibling);
+        if (f.child) stack.push(f.child);
+      }
+      return null;
+    }
+    // The planner's state holder (cards, inventory, options and their
+    // setters). Callers name the fields they rely on. Always a fresh read:
+    // React replaces this object on every render.
+    function hub(...keys) {
+      const need = keys.length ? keys : ['selection', 'setSelection'];
+      return findProps(p => need.every(k => p[k] !== undefined && p[k] !== null));
+    }
+    // Next.js page data: game data (characters, weapons, materials) and the
+    // localisation tables (__namespaces).
+    function pageProps() {
+      try {
+        if (window.__NEXT_DATA__) return window.__NEXT_DATA__.props.pageProps;
+        const tag = document.getElementById('__NEXT_DATA__');
+        if (tag) return JSON.parse(tag.textContent).props.pageProps;
+      } catch (e) { /* ignore */ }
+      return null;
+    }
+    function strings(ns) {
+      const pp = pageProps();
+      return (pp && pp.__namespaces && pp.__namespaces[ns]) || {};
+    }
+    function fiberOf(el) {
+      for (const k in el) if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) return el[k];
+      return null;
+    }
+
+    // ---- Health check ----
+    // Each entry: what the Toolkit relies on, and which features need it.
+    const CHECKS = [
+      { what: 'Planner cards', affects: 'Sections order sync, Set Goals, Roster',
+        test: () => { const h = hub('selection', 'setSelection', 'itemList'); return !!h && Array.isArray(h.selection) && typeof h.setSelection === 'function'; } },
+      { what: 'Inventory', affects: 'Materials window, Craft, Resin Plan',
+        test: () => { const h = hub('inventory', 'materials', 'setInventory'); return !!h && typeof h.setInventory === 'function'; } },
+      { what: 'Planner options', affects: 'Resin Plan (world/domain level, daily resin), AR 60 Mora',
+        test: () => { const h = hub('options', 'setOptions'); return !!h && typeof h.setOptions === 'function'; } },
+      { what: 'Game data', affects: 'names everywhere, Roster, Materials',
+        test: () => { const pp = pageProps(); return !!(pp && pp.characters && pp.weapons && pp.materials && pp.__namespaces); } },
+      { what: 'Card details', affects: 'Roster, Craft, Sections, Artifact Goals',
+        test: () => {
+          const w = document.querySelector('[class*="ItemPanel_itemWrapper"]');
+          if (!w) return null; // no cards: nothing to check
+          let f = fiberOf(w);
+          for (let d = 0; f && d < 12; d++, f = f.return) {
+            const p = f.memoizedProps;
+            if (p && typeof p.index === 'number' && p.item && p.current) return true;
+          }
+          return false;
+        } },
+      { what: 'Page styles', affects: 'buttons and windows that copy the site’s look',
+        test: () => ['ItemPanel_itemWrapper', 'ItemPanel_nameBar', 'CircleButton_button', 'ColorButton_button',
+          'RectButton_button', 'Window_modal', 'Input_inner'].every(c => !!nc(c)) }
+    ];
+    const health = { checkedAt: 0, results: [], problems: [] };
+    function check() {
+      const results = CHECKS.map(c => {
+        let ok;
+        try { ok = c.test(); } catch (e) { ok = false; }
+        return { what: c.what, affects: c.affects, ok };
+      });
+      health.checkedAt = Date.now();
+      health.results = results;
+      health.problems = results.filter(r => r.ok === false);
+      if (health.problems.length) {
+        console.warn('[gc-toolkit] Genshin Center seems to have changed; affected:', health.problems.map(p => `${p.what} (${p.affects})`).join('; '));
+      }
+      return health;
+    }
+    // Check once the planner has drawn its cards (or after 20s regardless).
+    const started = Date.now();
+    const wait = setInterval(() => {
+      if (document.querySelector('[class*="Farm_itemList"]') || Date.now() - started > 20000) {
+        clearInterval(wait);
+        setTimeout(check, 1500);
+      }
+    }, 500);
+    return { rootFiber, findProps, hub, pageProps, strings, fiberOf, check, health };
+  })();
+
   // ============================================================
   // 3. Script Options panel
   // ============================================================
   const coreCss = `
+    .gct-toast { position: fixed; left: 50%; transform: translateX(-50%); z-index: 100002; max-width: min(540px, 92vw); cursor: pointer;
+      padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff; white-space: pre-line;
+      background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
+    .gct-toast.bad { background: rgba(160,60,20,0.97); }
+    .gcm-health { margin: 0 0 12px; padding: 10px 12px; border-radius: 6px; background: rgba(160,60,20,0.35); border: 1px solid rgba(255,150,90,0.6);
+      font: 600 13px/1.45 Montserrat, sans-serif; color: #ece5d8; }
+    .gcm-health b { color: #ffb86b; }
+    .gcm-health ul { margin: 6px 0 0 18px; padding: 0; }
+    .gct-ask { position: fixed; inset: 0; z-index: 100001; background: rgba(10,10,20,0.75); display: flex; align-items: center; justify-content: center;
+      font-family: Montserrat, sans-serif; }
+    .gct-ask-win { width: min(440px, calc(100vw - 24px)); background: #1e2231; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 0 0 12px rgba(0,0,0,0.9); padding: 16px 18px 14px; color: #ece5d8; }
+    .gct-ask-win h3 { margin: 0 0 8px; font: 700 16px Montserrat, sans-serif; color: #ffd780; }
+    .gct-ask-body { font: 600 13px/1.5 Montserrat, sans-serif; white-space: pre-line; color: rgba(236,229,216,0.9); max-height: 50vh; overflow: auto; }
+    .gct-ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .gct-ask-btns button { font: 700 13px Montserrat, sans-serif; padding: 6px 14px; border-radius: 15px; border: none; cursor: pointer; }
+    .gct-ask-btns .no { background: rgba(219,207,184,0.18); color: #ece5d8; }
+    .gct-ask-btns .yes { background: rgb(20,167,108); color: #fff; }
+    .gct-ask-btns .yes.danger { background: rgb(252,68,69); }
     .gcm-root { position: fixed; inset: 0; z-index: 10000; font-family: Montserrat, Helvetica, Arial, sans-serif; color: #ccc; }
     .gcm-root * { box-sizing: border-box; }
     .gcm-root h3, .gcm-root h4, .gcm-root p { margin: 0; }
@@ -390,6 +608,20 @@
     // Page
     const pane = panel.pane;
     pane.innerHTML = '';
+    // Site health: say plainly if Genshin Center changed under us.
+    if (SITE.health.problems.length) {
+      const warn = document.createElement('div');
+      warn.className = 'gcm-health';
+      warn.innerHTML = '<b>Genshin Center seems to have changed.</b> These may not work until the Toolkit is updated:';
+      const ul = document.createElement('ul');
+      for (const p of SITE.health.problems) {
+        const li = document.createElement('li');
+        li.textContent = `${p.affects} (can't read: ${p.what})`;
+        ul.appendChild(li);
+      }
+      warn.appendChild(ul);
+      pane.appendChild(warn);
+    }
     const toggle = (k) => {
       const s = document.createElement('button');
       s.type = 'button';
@@ -597,7 +829,7 @@
       h.insertAdjacentElement('afterend', link);
     }
   }
-  setInterval(ensureOptionsLink, 1000);
+  CLOCK.every(1000, ensureOptionsLink, { onChange: true });
   setTimeout(ensureOptionsLink, 300);
 
   // ============================================================
@@ -677,35 +909,15 @@
   // Walk the COMMITTED fiber tree from the root container: a DOM node's own
   // fiber link can point at the stale double-buffer copy.
   function findHub() {
-    const cands = [document.getElementById('__next'), ...Array.from(document.body.children)];
-    for (const c of cands) {
-      if (!c) continue;
-      for (const k in c) {
-        if (!k.startsWith('__reactContainer$')) continue;
-        const f0 = c[k];
-        const root = (f0 && f0.stateNode && f0.stateNode.current) || f0;
-        const stack = [root];
-        let steps = 0;
-        while (stack.length && steps < 400000) {
-          const f = stack.pop(); steps++;
-          const p = f.memoizedProps;
-          if (p && typeof p === 'object' && Array.isArray(p.selection) &&
-              typeof p.setSelection === 'function' && p.itemList) return p;
-          if (f.sibling) stack.push(f.sibling);
-          if (f.child) stack.push(f.child);
-        }
-      }
-    }
-    return null;
+    return SITE.hub('selection', 'setSelection', 'itemList');
   }
 
+
   function namespaces() {
-    try {
-      const pp = window.__NEXT_DATA__ ? window.__NEXT_DATA__.props.pageProps
-        : JSON.parse(document.getElementById('__NEXT_DATA__').textContent).props.pageProps;
-      return (pp && pp.__namespaces) || {};
-    } catch (e) { return {}; }
+    const pp = SITE.pageProps();
+    return (pp && pp.__namespaces) || {};
   }
+
 
   // Everything we need about one selection entry, or null if it can't be read
   // (then it's left alone).
@@ -1363,6 +1575,11 @@
   //    (was genshincenter.roster.user.js 2.8.0; same storage keys)
   // ============================================================
   function moduleRoster(S) {
+  // Contents (in order): shared card/fiber readers and scraping · styles ·
+  // Roster view state, cells and actions · Panel view · Materials window ·
+  // Resin Plan · Craft for this character · Roster window · buttons and
+  // hotkeys. Parts share the readers and dialog helpers, so they live in one
+  // module; each part's start-up is guarded separately (part()).
 
   // ============================================================
   // User config
@@ -1404,17 +1621,9 @@
   let STATIC_DB = null;
   function buildStaticDb() {
     if (STATIC_DB) return STATIC_DB;
-    let payload = null;
-    try {
-      if (window.__NEXT_DATA__) payload = window.__NEXT_DATA__;
-      else {
-        const tag = document.getElementById('__NEXT_DATA__');
-        if (tag) payload = JSON.parse(tag.textContent);
-      }
-    } catch (e) { /* fall through */ }
     const chars = {}, weapons = {};
     try {
-      const pp = payload && payload.props && payload.props.pageProps;
+      const pp = SITE.pageProps();
       if (pp && pp.characters) {
         for (const id of Object.keys(pp.characters)) {
           const c = pp.characters[id];
@@ -1454,13 +1663,9 @@
   let MAT_INDEX = null; // { idToGroup: Map(matId->key), groups: Map(key->{key,label,category,memberIds:Set}) }
 
   function pagePropsBag() {
-    try {
-      if (window.__NEXT_DATA__) return window.__NEXT_DATA__.props.pageProps;
-      const tag = document.getElementById('__NEXT_DATA__');
-      if (tag) return JSON.parse(tag.textContent).props.pageProps;
-    } catch (e) { /* ignore */ }
-    return null;
+    return SITE.pageProps();
   }
+
   function materialNamesTable() {
     const pp = pagePropsBag();
     return (pp && pp.__namespaces && pp.__namespaces.materials) || {};
@@ -1524,12 +1729,7 @@
   let fiberOk = null;
   let refineFieldReport = null;
 
-  function getFiber(el) {
-    for (const k in el) {
-      if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) return el[k];
-    }
-    return null;
-  }
+  const getFiber = (el) => SITE.fiberOf(el);
 
   // ---- Reading the LIVE copy of a card's props ----
   // React keeps two copies of every component (current + alternate) and swaps
@@ -1548,15 +1748,9 @@
   }
 
   function liveRootFiber() {
-    const c = reactRootContainer();
-    for (const k in c) {
-      if (k.startsWith('__reactContainer$')) {
-        const f = c[k];
-        return (f && f.stateNode && f.stateNode.current) || f || null;
-      }
-    }
-    return null;
+    return SITE.rootFiber();
   }
+
 
   let LIVE_PROPS = { map: null, at: 0 };
   // Rebuild the wrapper -> props map. Entry points (scrapeAll etc.) call this
@@ -2399,10 +2593,6 @@
     .gcc-err { text-align: center; font-size: 13px; font-weight: 600; color: #ff8a8a; margin-top: 6px; }
     .gcc-foot { display: flex; justify-content: center; gap: 70px; padding: 10px; border-top: 1px solid rgba(255,255,255,0.07); }
     .gcc-foot button[disabled] { opacity: 0.35; cursor: default; }
-    .gcc-toast { position: fixed; left: 50%; transform: translateX(-50%); z-index: 100000; max-width: min(540px, 92vw);
-      padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff;
-      background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
-    .gcc-toast.bad { background: rgba(160,60,20,0.97); }
     /* --- Resin Plan --- */
     .rp-counter { margin: 12px 14px 0; padding: 10px 12px; border-radius: 6px; background: rgba(30,34,49,0.92);
       border: 1px solid rgba(255,255,255,0.07); box-shadow: 0 0 4px rgba(0,0,0,0.8);
@@ -2867,11 +3057,6 @@
     ]
   };
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
   // ============================================================
   // Actions
   // ============================================================
@@ -2935,13 +3120,13 @@
   function openCardDialog(row, kind) {
     const el = liveWrapperFor(row);
     if (!el || !el.isConnected) {
-      alert(`${row.name}'s card isn't on the page right now.\n\n` +
+      notifyBad(`${row.name}'s card isn't on the page right now.\n\n` +
             'Paused entries are hidden when Inactive Panel Options is set to "Hide" — use "Load hidden" first.');
       return;
     }
     const btn = el.querySelector(`[class*="ItemPanel_${kind}Button"] button`);
     if (!btn) {
-      alert(`${row.name} has no ${kind === 'edit' ? 'Edit' : 'Ascend'} button on its card.`);
+      notifyBad(`${row.name} has no ${kind === 'edit' ? 'Edit' : 'Ascend'} button on its card.`);
       return;
     }
     btn.click();
@@ -2981,7 +3166,7 @@
 
   async function loadHidden() {
     if (getInactivePanelMode() !== 'Hide') return;
-    if (!setInactivePanelMode('End')) { alert('Could not change the Inactive Panel Options setting.'); return; }
+    if (!setInactivePanelMode('End')) { notifyBad('Could not change the Inactive Panel Options setting.'); return; }
     restoreHideMode = 'Hide';
     await new Promise(r => setTimeout(r, 280));
     // Revealed entries are all paused — don't let the status filter re-hide them.
@@ -3107,9 +3292,9 @@
   function openPanelView(rows, label) {
     if (panelView) closePanelView(false);
     const list = document.querySelector('[class*="Farm_itemList"]');
-    if (!list) { alert('Planner list not found.'); return; }
+    if (!list) { notifyBad('Planner list not found.'); return; }
     const usable = rows.filter(r => r.wrapper && r.wrapper.isConnected);
-    if (!usable.length) { alert('Nothing to show.'); return; }
+    if (!usable.length) { notifyBad('Nothing to show.'); return; }
 
     // Measure now — once slots are hidden their width collapses to 0.
     const measured = measureSiteCardWidth(list);
@@ -3766,6 +3951,9 @@
   // ============================================================
   // Resin Plan (a tab of the Materials window)
   // ============================================================
+  // Game data check (2026-12-09): these tables are copied from the site's
+  // planner code, not the game. If the Resin Plan ever disagrees with the
+  // "~N resin" on the cards, compare them with the site's current code.
   // Expected drops per run, copied from Genshin Center's own resin estimate
   // (the "~N resin" on each card), so the plan agrees with the cards:
   //  - talent / weapon domains: lowest-tier equivalents per run (a tier is
@@ -3851,20 +4039,10 @@
   // The planner's own options (world level, domain level, daily resin and
   // which activities count towards resin).
   function plannerOptions() {
-    const root = liveRootFiber();
-    if (!root) return null;
-    const stack = [root];
-    let steps = 0;
-    while (stack.length && steps < 400000) {
-      const f = stack.pop();
-      steps++;
-      const p = f.memoizedProps;
-      if (p && p.options && typeof p.setOptions === 'function') return p.options;
-      if (f.sibling) stack.push(f.sibling);
-      if (f.child) stack.push(f.child);
-    }
-    return null;
+    const h = SITE.hub('options', 'setOptions');
+    return h ? h.options : null;
   }
+
 
   // Everything still to farm, per active card, in priority order.
   function gatherResinTasks() {
@@ -4323,7 +4501,7 @@
   }
 
   // Keep the Original count and "full in" ticking while the tab is open.
-  setInterval(() => {
+  CLOCK.every(30000, function resinCounter() {
     if (!matOverlay || matTab !== 'resin') return;
     const inp = matOverlay.querySelector('input[data-rp="original"]');
     if (!inp || document.activeElement === inp) return;
@@ -4331,7 +4509,7 @@
     if (String(s.original) !== inp.value) { rpSave(s); inp.value = String(s.original); }
     const f = matOverlay.querySelector('.rp-full');
     if (f) f.textContent = `+1 every 8 min · ${rpFullIn(s)}`;
-  }, 30000);
+  });
 
   // ============================================================
   // Craft for this character (⚗ on each card)
@@ -4347,20 +4525,9 @@
   let craftPane = null;
 
   function plannerHub() {
-    const root = liveRootFiber();
-    if (!root) return null;
-    const stack = [root];
-    let steps = 0;
-    while (stack.length && steps < 400000) {
-      const f = stack.pop();
-      steps++;
-      const p = f.memoizedProps;
-      if (p && p.inventory && p.materials && typeof p.setInventory === 'function') return p;
-      if (f.sibling) stack.push(f.sibling);
-      if (f.child) stack.push(f.child);
-    }
-    return null;
+    return SITE.hub('inventory', 'materials', 'setInventory');
   }
+
 
   // Every active card's props, keyed by selection index.
   function liveCards() {
@@ -4464,15 +4631,7 @@
     return out;
   }
 
-  function craftToast(msg, bad) {
-    document.querySelectorAll('.gcc-toast').forEach(t => t.remove());
-    const t = document.createElement('div');
-    t.className = 'gcc-toast' + (bad ? ' bad' : '');
-    t.textContent = msg;
-    t.style.bottom = `${bottomReserve() + 24}px`;
-    document.body.appendChild(t);
-    setTimeout(() => t.remove(), bad ? 8000 : 5000);
-  }
+  function craftToast(msg, bad) { notify(msg, bad); }
 
   function writeInventory(hub, changes) {
     const before = hub.inventory || {};
@@ -4704,7 +4863,7 @@
   function ensureCraftButtons() {
     const list = document.querySelector('[class*="Farm_itemList"]');
     if (!list) return;
-    refreshLiveProps();
+    // No tree read here: the card's data is only needed when it's clicked.
     for (const w of list.querySelectorAll('[class*="ItemPanel_itemWrapper"]')) {
       const item = w.querySelector('[class*="ItemPanel_item_"]') || w.querySelector('[class*="ItemPanel_item"]');
       if (!item || item.querySelector('[data-gc-craft-btn]')) continue;
@@ -4730,9 +4889,11 @@
     }
   }
   if (S.craft) {
-    setInterval(ensureCraftButtons, 1500);
-    setTimeout(ensureCraftButtons, 800);
-    window.__gcCraft = tag({ open: openCraftPane, undo: undoCraft, canUndo: () => !!craftUndoRecord() });
+    part('Craft', () => {
+      CLOCK.every(1500, ensureCraftButtons, { onChange: true });
+      setTimeout(ensureCraftButtons, 800);
+      window.__gcCraft = tag({ open: openCraftPane, undo: undoCraft, canUndo: () => !!craftUndoRecord() });
+    });
   }
 
   function renderMaterials() {
@@ -5259,9 +5420,6 @@
   // ============================================================
   // Trigger: cooperate with the sections script when it's present
   // ============================================================
-  function sectionsScriptPresent() {
-    return !!document.querySelector('[data-gc-tools-btn], [data-gc-tools-icon-btn]');
-  }
   function cloneButtonFrom(existing, partPrefixes, labelText) {
     const btn = document.createElement('button');
     btn.className = existing.className;
@@ -5346,10 +5504,11 @@
       }
     }
   });
-  menuObserver.observe(document.body, { childList: true, subtree: true });
-
-  syncTrigger();
-  setInterval(syncTrigger, 1500);
+  part('Roster and Materials buttons', () => {
+    menuObserver.observe(document.body, { childList: true, subtree: true });
+    syncTrigger();
+    CLOCK.every(1500, syncTrigger, { onChange: true });
+  });
 
   // Alt+R (roster) and Alt+M (materials). Match the physical key: on macOS
   // Option+R produces e.key '®', not 'r'.
@@ -5436,11 +5595,15 @@
   // 4★ and 5★ sets. The site has no artifact data to read, so this list is
   // maintained by hand. The set picker also accepts any typed name, so a
   // brand-new set works before this list is updated.
+  // Last checked 2026-12-09: complete through Version 7.3 (Epochal Advent,
+  // Empyrean Sojourn). New sets usually arrive with a new region or its
+  // later patches; add them here.
   const ARTIFACT_SETS = [
     'A Day Carved From Rising Winds', 'Archaic Petra', 'Aubade of Morningstar and Moon',
     'Berserker', 'Blizzard Strayer', 'Bloodstained Chivalry', 'Brave Heart',
     'Celestial Gift', 'Crimson Witch of Flames', 'Deepwood Memories', "Defender's Will",
     'Desert Pavilion Chronicle', 'Disenchantment in Deep Shadow', 'Echoes of an Offering',
+    'Empyrean Sojourn', 'Epochal Advent',
     'Emblem of Severed Fate', 'Finale of the Deep Galleries', 'Flower of Paradise Lost',
     'Fragment of Harmonic Whimsy', 'Gambler', 'Gilded Dreams', "Gladiator's Finale",
     'Golden Troupe', 'Heart of Depth', 'Heart of the Furnace', 'Husk of Opulent Dreams',
@@ -5631,32 +5794,6 @@
   // site's own styles. Our .gca-* rules carry the same values as a fallback
   // and override only where we need something different.
   // ============================================================
-  let NATIVE = null;
-  function nc(base) {
-    if (!NATIVE || !Object.keys(NATIVE).length) {
-      NATIVE = {};
-      const re = /\.([A-Za-z0-9]+_[A-Za-z0-9]+)__([A-Za-z0-9_-]+)/g;
-      const visit = (rules) => {
-        for (const r of rules) {
-          if (r.cssRules && !r.selectorText) { visit(r.cssRules); continue; }
-          if (!r.selectorText) continue;
-          let m;
-          re.lastIndex = 0;
-          while ((m = re.exec(r.selectorText))) {
-            if (!NATIVE[m[1]]) NATIVE[m[1]] = `${m[1]}__${m[2]}`;
-          }
-        }
-      };
-      for (const ss of document.styleSheets) {
-        try { visit(ss.cssRules); } catch (e) { /* cross-origin sheet */ }
-      }
-    }
-    return NATIVE[base] || '';
-  }
-  function cls(own, ...natives) {
-    return [own, ...natives.map(nc)].filter(Boolean).join(' ');
-  }
-
   // ============================================================
   // Styles
   // ============================================================
@@ -5815,10 +5952,6 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
   // ============================================================
   // Character identification
   // ============================================================
@@ -6370,19 +6503,6 @@
 
   // The site's ad bars are fixed to the bottom at z-index 99999 and would
   // cover the Cancel/Confirm buttons. Measure them and keep the dialog above.
-  function bottomReserve() {
-    let reserve = 0;
-    for (const e of document.querySelectorAll('[id$="-adhesive"], [class*="adhesive"]')) {
-      const cs = window.getComputedStyle(e);
-      if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') continue;
-      const r = e.getBoundingClientRect();
-      if (r.height < 10 || r.width < 100) continue;
-      if (r.bottom >= window.innerHeight - 2 && r.top > window.innerHeight / 2) {
-        reserve = Math.max(reserve, Math.ceil(window.innerHeight - r.top));
-      }
-    }
-    return reserve;
-  }
   function fitModal() {
     if (!editor) return;
     // Ad bars animate in and change height; keep the largest seen while open.
@@ -6479,10 +6599,10 @@
   }
 
   switchToProfile(detectProfileKey());
-  setInterval(() => {
+  CLOCK.every(2000, function artifactsProfile() {
     const key = detectProfileKey();
     if (key !== currentProfileKey) { switchToProfile(key); scheduleApply(); }
-  }, 2000);
+  }, { onChange: true });
 
   const observer = new MutationObserver((mutations) => {
     if (Date.now() < suppressUntil) return;
@@ -6509,13 +6629,13 @@
 
   // SPA nav
   let lastUrl = location.href;
-  setInterval(() => {
+  CLOCK.every(1000, function artifactsNav() {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       setTimeout(scheduleApply, 400);
       setTimeout(scheduleApply, 1200);
     }
-  }, 1000);
+  }, { onChange: true });
 
   // ============================================================
   // Debug / integration handle
@@ -6688,13 +6808,13 @@
 
   // Poll for profile switches (the header updates when the user changes
   // profile in account settings — no reliable event to hook).
-  setInterval(() => {
+  CLOCK.every(2000, function sectionsProfile() {
     const key = detectProfileKey();
     if (key !== currentProfileKey) {
       switchToProfile(key);
       scheduleRender(true);
     }
-  }, 2000);
+  }, { onChange: true });
 
   function genId() {
     return 'sec-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
@@ -7270,7 +7390,7 @@
       ok.textContent = opts.confirmLabel || 'OK';
       ok.addEventListener('click', () => {
         // onConfirm returns true to close, false/undefined-with-error to stay open
-        if (opts.onConfirm(ta.value) !== false) close();
+        Promise.resolve(opts.onConfirm(ta.value)).then((r) => { if (r !== false) close(); });
       });
       buttons.appendChild(ok);
     }
@@ -7317,22 +7437,22 @@
       value: '',
       readonly: false,
       confirmLabel: 'Import',
-      onConfirm: (raw) => {
+      onConfirm: async (raw) => {
         if (!raw || !raw.trim()) return false;
         let parsed;
         try {
           parsed = JSON.parse(raw.trim());
         } catch (e) {
-          alert('Import failed: that isn\'t valid JSON.\n(If you pasted from a source that wraps lines, make sure nothing got cut off.)');
+          notifyBad('Import failed: that isn\'t valid JSON.\n(If you pasted from a source that wraps lines, make sure nothing got cut off.)');
           return false;
         }
         if (!parsed || parsed.gcSectionsExport !== 2 || !parsed.data) {
-          alert('Import failed: unrecognized format. Use data from this script\'s Export.');
+          notifyBad('Import failed: unrecognized format. Use data from this script\'s Export.');
           return false;
         }
         const incoming = sanitizeProfileState(parsed.data);
         const summary = `${incoming.sections.length} section(s), ${Object.keys(incoming.assignments).length} assignment(s)`;
-        if (!confirm(`Import ${summary}?\nThis replaces this profile's current sections and assignments.`)) return false;
+        if (!(await askConfirm({ title: `Import ${summary}?`, body: 'This replaces this profile’s current sections and assignments.', ok: 'Import', danger: true }))) return false;
         state.sections = incoming.sections;
         state.assignments = incoming.assignments;
         saveState();
@@ -7353,28 +7473,14 @@
   //  * Store the applied permutation so undo survives a page refresh.
   const ORDER_BACKUP_KEY = 'gc-section-order-backup';
 
-  function getFiber(el) {
-    for (const k in el) {
-      if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) return el[k];
-    }
-    return null;
-  }
+  const getFiber = (el) => SITE.fiberOf(el);
   // React double-buffers fibers: the fiber linked from a DOM node can be the
   // stale copy, whose props (selection, index) lag one render behind. The
   // container's root always points at the committed tree, so walk from there.
   function liveRootFiber() {
-    const cands = [document.getElementById('__next'), ...Array.from(document.body.children)];
-    for (const c of cands) {
-      if (!c) continue;
-      for (const k in c) {
-        if (k.startsWith('__reactContainer$')) {
-          const f = c[k];
-          return (f && f.stateNode && f.stateNode.current) || f || null;
-        }
-      }
-    }
-    return null;
+    return SITE.rootFiber();
   }
+
   function isCardProps(p) {
     return !!(p && typeof p === 'object' && typeof p.index === 'number' && p.item && p.current);
   }
@@ -7444,11 +7550,11 @@
   async function syncOrderToPlanner() {
     const hub = findSelectionHub();
     if (!hub) {
-      alert('Could not reach the planner\u2019s roster state.\nThe site may have changed; order sync is unavailable.');
+      notifyBad('Could not reach the planner\u2019s roster state.\nThe site may have changed; order sync is unavailable.');
       return;
     }
     if (state.sections.length === 0) {
-      alert('No sections to sync. Create a section and assign some items first.');
+      notifyBad('No sections to sync. Create a section and assign some items first.');
       return;
     }
 
@@ -7456,7 +7562,7 @@
     let restoreMode = null;
     if (getInactivePanelMode() === 'Hide') {
       if (!setInactivePanelMode('End')) {
-        alert('Could not temporarily change "Inactive Panel Options".\nSet it to Priority or End and try again.');
+        notifyBad('Could not temporarily change "Inactive Panel Options".\nSet it to Priority or End and try again.');
         return;
       }
       restoreMode = 'Hide';
@@ -7470,7 +7576,7 @@
 
     if (items.length !== n) {
       finish();
-      alert(`Aborted — safety check failed.\n\nThe planner holds ${n} entries but only ${items.length} are on screen. ` +
+      notifyBad(`Aborted — safety check failed.\n\nThe planner holds ${n} entries but only ${items.length} are on screen. ` +
             'Nothing was changed.');
       return;
     }
@@ -7481,7 +7587,7 @@
       const idx = cardSelectionIndex(it.wrapper);
       if (idx === null) {
         finish();
-        alert('Aborted — could not read a card\u2019s planner position. Nothing was changed.');
+        notifyBad('Aborted — could not read a card\u2019s planner position. Nothing was changed.');
         return;
       }
       entries.push({ key: it.key, idx });
@@ -7501,24 +7607,29 @@
 
     if (!isPermutation(newOrder, n)) {
       finish();
-      alert('Aborted — the computed order failed its integrity check. Nothing was changed.');
+      notifyBad('Aborted — the computed order failed its integrity check. Nothing was changed.');
       return;
     }
 
     const summary = state.sections
       .map(s => `  ${s.name}: ${bySection.get(s.id).length}`)
       .join('\n') + `\n  (unassigned): ${unassigned.length}`;
-    if (!confirm(`Reorder all ${n} planner entries to match your sections?\n\n${summary}\n\n` +
-                 'This changes the site\u2019s own order (what Manage Priority controls).\n' +
-                 'You can revert with "Undo order sync".')) {
+    const go = await askConfirm({
+      title: `Reorder all ${n} planner entries to match your sections?`,
+      body: `${summary}\n\nThis changes the site’s own order (what Manage Priority controls). You can revert with “Undo order sync”.`,
+      ok: 'Reorder'
+    });
+    // The planner could have changed while the box was open: check again.
+    if (!go || !Array.isArray(hub.selection) || hub.selection.length !== n) {
       finish();
+      if (go) notifyBad('The planner changed while you were deciding. Nothing was changed; try again.');
       return;
     }
 
     const next = newOrder.map(i => hub.selection[i]);
     if (next.length !== n || next.some(e => e === undefined)) {
       finish();
-      alert('Aborted — the reordered list did not match the original length. Nothing was changed.');
+      notifyBad('Aborted — the reordered list did not match the original length. Nothing was changed.');
       return;
     }
 
@@ -7534,33 +7645,34 @@
     setTimeout(() => scheduleRender(true), 250);
   }
 
-  function undoOrderSync() {
+  async function undoOrderSync() {
     const hub = findSelectionHub();
-    if (!hub) { alert('Could not reach the planner\u2019s roster state.'); return; }
+    if (!hub) { notifyBad('Could not reach the planner\u2019s roster state.'); return; }
     let saved;
     try { saved = JSON.parse(localStorage.getItem(ORDER_BACKUP_KEY) || 'null'); }
     catch (e) { saved = null; }
-    if (!saved || !Array.isArray(saved.order)) { alert('No order sync to undo.'); return; }
+    if (!saved || !Array.isArray(saved.order)) { notifyBad('No order sync to undo.'); return; }
 
     const n = hub.selection.length;
     if (saved.order.length !== n) {
-      alert(`Cannot undo — the planner now holds ${n} entries but the saved order covers ${saved.order.length}. ` +
+      notifyBad(`Cannot undo — the planner now holds ${n} entries but the saved order covers ${saved.order.length}. ` +
             'Entries were added or removed since the sync, so reverting could misplace them.');
       return;
     }
-    if (!isPermutation(saved.order, n)) { alert('Cannot undo — saved order failed its integrity check.'); return; }
+    if (!isPermutation(saved.order, n)) { notifyBad('Cannot undo — saved order failed its integrity check.'); return; }
 
     // current[j] === previous[order[j]], so previous[i] === current[inverse[i]]
     const inverse = new Array(n);
     for (let j = 0; j < n; j++) inverse[saved.order[j]] = j;
-    if (!isPermutation(inverse, n)) { alert('Cannot undo — inverse order failed its integrity check.'); return; }
+    if (!isPermutation(inverse, n)) { notifyBad('Cannot undo — inverse order failed its integrity check.'); return; }
 
     const restored = inverse.map(j => hub.selection[j]);
     if (restored.length !== n || restored.some(e => e === undefined)) {
-      alert('Cannot undo — restored list length mismatch. Nothing was changed.');
+      notifyBad('Cannot undo — restored list length mismatch. Nothing was changed.');
       return;
     }
-    if (!confirm(`Revert all ${n} planner entries to the order from before the last sync?`)) return;
+    if (!(await askConfirm({ title: 'Undo order sync?', body: `Put all ${n} planner entries back in the order from before the last sync.`, ok: 'Undo sync' }))) return;
+    if (!Array.isArray(hub.selection) || hub.selection.length !== n) { notifyBad('The planner changed while you were deciding. Nothing was changed.'); return; }
 
     hub.setSelection(restored);
     localStorage.removeItem(ORDER_BACKUP_KEY);
@@ -7815,10 +7927,7 @@
 
   // Re-check periodically: React can re-render the site's buttons without
   // touching the item list, and the window can be resized. Cheap and idempotent.
-  setInterval(() => {
-    try { ensureButtonRows(); }
-    catch (e) { console.error('[gc-sections] button row error', e); }
-  }, 1500);
+  CLOCK.every(1500, ensureButtonRows, { onChange: true });
 
   // ---------- Per-item badge ----------
   // A round button on the card's name bar (right side, beside pause) with
@@ -7879,7 +7988,7 @@
       }
     }
   }
-  if (S.sections) setInterval(updateBadgePausedStates, 600);
+  if (S.sections) CLOCK.every(600, updateBadgePausedStates, { onChange: true });
 
   // ---------- Panel collapse (Summary / Schedule) ----------
   // Global (profile-independent) UI preference. React re-renders these
@@ -7982,7 +8091,7 @@
     }
   }
   if (S.panelCollapse) {
-    setInterval(applyPanelCollapses, 700);
+    CLOCK.every(700, applyPanelCollapses, { onChange: true });
     setTimeout(applyPanelCollapses, 800);
   }
 
@@ -8153,11 +8262,11 @@
     window.addEventListener('resize', queueBoxes);
     let observedList = null;
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(queueBoxes) : null;
-    setInterval(() => {
+    CLOCK.every(1000, function sectionBoxes() {
       const list = getItemList();
       if (ro && list && list !== observedList) { if (observedList) ro.unobserve(observedList); ro.observe(list); observedList = list; }
-      try { layoutSectionBoxes(); } catch (e) { /* ignore */ }
-    }, 1000);
+      layoutSectionBoxes();
+    }, { onChange: true });
   }
 
   // ---------- Pause / Resume ----------
@@ -8169,12 +8278,9 @@
   // instant React re-renders. The icon's opacity animates over ~0.3s (and
   // stalls in background tabs), so it's only a fallback.
   function pauseTitles() {
-    try {
-      const pp = window.__NEXT_DATA__ ? window.__NEXT_DATA__.props.pageProps
-        : JSON.parse(document.getElementById('__NEXT_DATA__').textContent).props.pageProps;
-      return (pp && pp.__namespaces && pp.__namespaces.general) || {};
-    } catch (e) { return {}; }
+    return SITE.strings('general');
   }
+
   function isItemPaused(wrapper) {
     const btn = wrapper.querySelector('[class*="ItemPanel_pauseButton"]');
     const title = btn ? (btn.getAttribute('title') || '').trim() : '';
@@ -8274,7 +8380,7 @@
 
     if (allTargetKeys.length === 0) {
       if (restoreMode) setInactivePanelMode(restoreMode);
-      alert('No matching items found.\nClick the "+ Add to Section" badge on a character or weapon to assign it to a section.');
+      notifyBad('No matching items found.\nClick the "+ Add to Section" badge on a character or weapon to assign it to a section.');
       return;
     }
 
@@ -8483,13 +8589,13 @@
 
   // SPA navigation detection
   let lastUrl = location.href;
-  setInterval(() => {
+  CLOCK.every(1000, function sectionsNav() {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       setTimeout(() => scheduleRender(false), 300);
       setTimeout(() => scheduleRender(false), 1200);
     }
-  }, 1000);
+  }, { onChange: true });
 
   // Expose a tiny debug handle
   window.__gcSections = tag({
@@ -8532,6 +8638,13 @@
   // panel collapsing, so it runs when any of those is on.
   if (ON.sections || ON.row || ON.wheel || ON.panelCollapse) run('Section Organizer', moduleSections);
 
-  window.__gcToolkit = { version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel };
+  // selfTest(): re-run the site checks and list each (ok / PROBLEM / n/a).
+  const selfTest = () => {
+    const h = SITE.check();
+    const rows = h.results.map(r => ({ check: r.what, status: r.ok === null ? 'n/a' : r.ok ? 'ok' : 'PROBLEM', affects: r.affects }));
+    try { console.table(rows); } catch (e) { /* ignore */ }
+    return rows;
+  };
+  window.__gcToolkit = { clock: CLOCK, version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel, selfTest, site: SITE };
   console.log(`[gc-toolkit] v${VERSION} loaded — on: ${ALL_OPTIONS.filter(o => ON[o.key] === true).map(o => o.key).join(', ')}`);
 })();
