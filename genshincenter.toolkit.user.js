@@ -186,6 +186,14 @@
     setTimeout(() => t.remove(), bad ? 9000 : 5000);
   }
   const notifyBad = (msg) => notify(msg, true);
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  // Start one part of a module on its own, so a failure there doesn't stop
+  // the module's other parts from starting.
+  function part(name, fn) {
+    try { fn(); } catch (e) { console.error(`[gc-toolkit] ${name} failed to start`, e); }
+  }
   // Ask before something big. Resolves true only if "ok" is clicked;
   // Cancel, Escape or a click outside resolve false.
   function askConfirm({ title, body, ok = 'Continue', danger = false }) {
@@ -1567,6 +1575,11 @@
   //    (was genshincenter.roster.user.js 2.8.0; same storage keys)
   // ============================================================
   function moduleRoster(S) {
+  // Contents (in order): shared card/fiber readers and scraping · styles ·
+  // Roster view state, cells and actions · Panel view · Materials window ·
+  // Resin Plan · Craft for this character · Roster window · buttons and
+  // hotkeys. Parts share the readers and dialog helpers, so they live in one
+  // module; each part's start-up is guarded separately (part()).
 
   // ============================================================
   // User config
@@ -1716,12 +1729,7 @@
   let fiberOk = null;
   let refineFieldReport = null;
 
-  function getFiber(el) {
-    for (const k in el) {
-      if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) return el[k];
-    }
-    return null;
-  }
+  const getFiber = (el) => SITE.fiberOf(el);
 
   // ---- Reading the LIVE copy of a card's props ----
   // React keeps two copies of every component (current + alternate) and swaps
@@ -3049,11 +3057,6 @@
     ]
   };
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
   // ============================================================
   // Actions
   // ============================================================
@@ -3948,6 +3951,9 @@
   // ============================================================
   // Resin Plan (a tab of the Materials window)
   // ============================================================
+  // Game data check (2026-12-09): these tables are copied from the site's
+  // planner code, not the game. If the Resin Plan ever disagrees with the
+  // "~N resin" on the cards, compare them with the site's current code.
   // Expected drops per run, copied from Genshin Center's own resin estimate
   // (the "~N resin" on each card), so the plan agrees with the cards:
   //  - talent / weapon domains: lowest-tier equivalents per run (a tier is
@@ -4883,9 +4889,11 @@
     }
   }
   if (S.craft) {
-    CLOCK.every(1500, ensureCraftButtons, { onChange: true });
-    setTimeout(ensureCraftButtons, 800);
-    window.__gcCraft = tag({ open: openCraftPane, undo: undoCraft, canUndo: () => !!craftUndoRecord() });
+    part('Craft', () => {
+      CLOCK.every(1500, ensureCraftButtons, { onChange: true });
+      setTimeout(ensureCraftButtons, 800);
+      window.__gcCraft = tag({ open: openCraftPane, undo: undoCraft, canUndo: () => !!craftUndoRecord() });
+    });
   }
 
   function renderMaterials() {
@@ -5496,10 +5504,11 @@
       }
     }
   });
-  menuObserver.observe(document.body, { childList: true, subtree: true });
-
-  syncTrigger();
-  CLOCK.every(1500, syncTrigger, { onChange: true });
+  part('Roster and Materials buttons', () => {
+    menuObserver.observe(document.body, { childList: true, subtree: true });
+    syncTrigger();
+    CLOCK.every(1500, syncTrigger, { onChange: true });
+  });
 
   // Alt+R (roster) and Alt+M (materials). Match the physical key: on macOS
   // Option+R produces e.key '®', not 'r'.
@@ -5586,11 +5595,15 @@
   // 4★ and 5★ sets. The site has no artifact data to read, so this list is
   // maintained by hand. The set picker also accepts any typed name, so a
   // brand-new set works before this list is updated.
+  // Last checked 2026-12-09: complete through Version 7.3 (Epochal Advent,
+  // Empyrean Sojourn). New sets usually arrive with a new region or its
+  // later patches; add them here.
   const ARTIFACT_SETS = [
     'A Day Carved From Rising Winds', 'Archaic Petra', 'Aubade of Morningstar and Moon',
     'Berserker', 'Blizzard Strayer', 'Bloodstained Chivalry', 'Brave Heart',
     'Celestial Gift', 'Crimson Witch of Flames', 'Deepwood Memories', "Defender's Will",
     'Desert Pavilion Chronicle', 'Disenchantment in Deep Shadow', 'Echoes of an Offering',
+    'Empyrean Sojourn', 'Epochal Advent',
     'Emblem of Severed Fate', 'Finale of the Deep Galleries', 'Flower of Paradise Lost',
     'Fragment of Harmonic Whimsy', 'Gambler', 'Gilded Dreams', "Gladiator's Finale",
     'Golden Troupe', 'Heart of Depth', 'Heart of the Furnace', 'Husk of Opulent Dreams',
@@ -5781,32 +5794,6 @@
   // site's own styles. Our .gca-* rules carry the same values as a fallback
   // and override only where we need something different.
   // ============================================================
-  let NATIVE = null;
-  function nc(base) {
-    if (!NATIVE || !Object.keys(NATIVE).length) {
-      NATIVE = {};
-      const re = /\.([A-Za-z0-9]+_[A-Za-z0-9]+)__([A-Za-z0-9_-]+)/g;
-      const visit = (rules) => {
-        for (const r of rules) {
-          if (r.cssRules && !r.selectorText) { visit(r.cssRules); continue; }
-          if (!r.selectorText) continue;
-          let m;
-          re.lastIndex = 0;
-          while ((m = re.exec(r.selectorText))) {
-            if (!NATIVE[m[1]]) NATIVE[m[1]] = `${m[1]}__${m[2]}`;
-          }
-        }
-      };
-      for (const ss of document.styleSheets) {
-        try { visit(ss.cssRules); } catch (e) { /* cross-origin sheet */ }
-      }
-    }
-    return NATIVE[base] || '';
-  }
-  function cls(own, ...natives) {
-    return [own, ...natives.map(nc)].filter(Boolean).join(' ');
-  }
-
   // ============================================================
   // Styles
   // ============================================================
@@ -5965,10 +5952,6 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
   // ============================================================
   // Character identification
   // ============================================================
@@ -6520,19 +6503,6 @@
 
   // The site's ad bars are fixed to the bottom at z-index 99999 and would
   // cover the Cancel/Confirm buttons. Measure them and keep the dialog above.
-  function bottomReserve() {
-    let reserve = 0;
-    for (const e of document.querySelectorAll('[id$="-adhesive"], [class*="adhesive"]')) {
-      const cs = window.getComputedStyle(e);
-      if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') continue;
-      const r = e.getBoundingClientRect();
-      if (r.height < 10 || r.width < 100) continue;
-      if (r.bottom >= window.innerHeight - 2 && r.top > window.innerHeight / 2) {
-        reserve = Math.max(reserve, Math.ceil(window.innerHeight - r.top));
-      }
-    }
-    return reserve;
-  }
   function fitModal() {
     if (!editor) return;
     // Ad bars animate in and change height; keep the largest seen while open.
@@ -7503,12 +7473,7 @@
   //  * Store the applied permutation so undo survives a page refresh.
   const ORDER_BACKUP_KEY = 'gc-section-order-backup';
 
-  function getFiber(el) {
-    for (const k in el) {
-      if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) return el[k];
-    }
-    return null;
-  }
+  const getFiber = (el) => SITE.fiberOf(el);
   // React double-buffers fibers: the fiber linked from a DOM node can be the
   // stale copy, whose props (selection, index) lag one render behind. The
   // container's root always points at the committed tree, so walk from there.
