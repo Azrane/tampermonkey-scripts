@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.12.0
+// @version      1.13.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.12.0';
+  const VERSION = '1.13.0';
 
   // ============================================================
   // 1. Settings
@@ -2523,6 +2523,10 @@
     .gcr-wtile.idle { opacity: 0.45; }
     .gcr-wtile p.met { color: #8de3a6; }
     .gcr-wtile .gcr-wimg { position: relative; }
+    .gcr-wcol { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .gcr-wneed { height: 15px; line-height: 15px; font: 700 12px Montserrat, sans-serif; color: #ff7b7b; }
+    .gcr-wgrid.four { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .gcr-wgrid.four .gcr-wtiles { flex-wrap: nowrap; gap: 8px; }
     /* The site's crafted-quantity badge (alchemy icon + count) */
     .gcr-wcraft {
       position: absolute; left: 0; bottom: 0; display: flex; align-items: center;
@@ -2544,11 +2548,6 @@
       grid-column: 1 / -1; margin: 4px 2px -4px;
       font: 800 12px Montserrat, sans-serif; letter-spacing: 1px; text-transform: uppercase;
       color: rgba(236,229,216,0.55);
-    }
-    .gcr-wshort { display: inline-flex; align-items: center; gap: 3px; color: #ff7b7b; font-weight: 700; }
-    .gcr-wshort i {
-      width: 18px; height: 18px; display: inline-block; border-radius: 3px;
-      background: center / contain no-repeat; box-shadow: 0 0 0 1px rgba(255,255,255,0.12);
     }
     .gcr-wok { color: #8de3a6; font-weight: 700; }
     .gcr-alch {
@@ -2604,6 +2603,11 @@
       background: #ece5d8; color: #1e1e28; padding: 3px 2px; }
     .rp-res small { color: rgba(236,229,216,0.55); font-size: 11px; }
     .rp-max { color: rgba(236,229,216,0.55); }
+    .rp-extra { display: inline-flex; align-items: center; gap: 6px; }
+    .rp-conv { font: 700 11px Montserrat, sans-serif; padding: 3px 8px; border-radius: 11px; border: none; cursor: pointer;
+      background: rgba(219,207,184,0.85); color: #1e1e28; white-space: nowrap; }
+    .rp-conv:hover:not(:disabled) { background: #ece5d8; }
+    .rp-conv:disabled { opacity: 0.35; cursor: default; }
     .rp-seg { display: inline-flex; border-radius: 12px; overflow: hidden; border: 1px solid rgba(56,166,194,0.5); }
     .rp-seg b { padding: 3px 9px; font-size: 12px; font-weight: 600; color: #ccc; cursor: pointer; }
     .rp-seg b.on { background: #38a6c2; color: #000; }
@@ -3698,6 +3702,9 @@
 
   let matOverlay = null;
   let matShortfallsOnly = false;
+  // Domain-day filter on Talent books / Weapon materials: 1 = Mon/Thu,
+  // 2 = Tue/Fri, 3 = Wed/Sat (the first day of each pair).
+  const matDayPairs = new Set();
   let matTab = (() => { try { return localStorage.getItem(MAT_TAB_KEY) || ''; } catch (e) { return ''; } })();
 
   function matTabsOn() { return MAT_TABS.filter(t => S[t.opt]); }
@@ -3800,6 +3807,7 @@
         const m0 = rows[0].m;
         if (tab.days && Array.isArray(m0.days)) {
           g.days = m0.days.filter(d => d !== 0).map(d => DAY_NAMES[d]).join(' / ');
+          g.dayNums = m0.days.slice();
           g.today = S.matToday && m0.days.includes(today);
           g.where = names[(m0.source || [])[0]] || '';
         }
@@ -3832,10 +3840,13 @@
     const bg = opts && opts.rarity ? ` style="background:linear-gradient(160deg, ${RARITY_BG[r.stars] || RARITY_BG[1]})"` : '';
     const met = opts && opts.colour && r.need > 0 ? (r.short ? ' short' : ' met') : '';
     const craft = r.craft > 0 ? `<div class="gcr-wcraft"><i></i><span>${r.craft}</span></div>` : '';
-    return `<div class="gcr-wtile${idle}${clickable ? '' : ' nodialog'}" data-img="${escapeHtml(r.img || '')}"` +
+    const tile = `<div class="gcr-wtile${idle}${clickable ? '' : ' nodialog'}" data-img="${escapeHtml(r.img || '')}"` +
            ` data-name="${escapeHtml(r.name)}"${title}>` +
            `<p class="${met.trim()}">${r.shown}/${r.need}</p>` +
            `<div class="gcr-wimg"${bg}><div style="background-image:url('/images/mats/${escapeHtml(r.img || '')}.png')"></div>${craft}</div></div>`;
+    if (!(opts && opts.shortLine)) return tile;
+    // The shortfall under its own tile (an empty slot keeps tiles aligned).
+    return `<div class="gcr-wcol">${tile}<span class="gcr-wneed">${r.short > 0 ? `−${r.short}` : ''}</span></div>`;
   }
 
   function wireTiles(grid, scroll) {
@@ -3909,14 +3920,16 @@
     scroll.className = 'gcr-scroll';
     modal.appendChild(scroll);
     if (result.error) return emptyNote(scroll, result.error);
-    const groups = result.groups.filter(g => !matShortfallsOnly || !g.ok);
+    const groups = result.groups.filter(g => (!matShortfallsOnly || !g.ok) &&
+      (!tab.days || !matDayPairs.size || [...matDayPairs].some(d => (g.dayNums || []).includes(d))));
     if (!groups.length) {
       return emptyNote(scroll, result.groups.length
         ? `No ${tab.label.toLowerCase()} are short right now.`
         : `None of your active entries need ${tab.label.toLowerCase()}.`);
     }
     const grid = document.createElement('div');
-    grid.className = 'gcr-wgrid';
+    // Weapon materials and gems come in fours: keep each family on one row.
+    grid.className = 'gcr-wgrid' + (tab.key === 'weapon' || tab.key === 'gems' ? ' four' : '');
     let html = '', lastSection = null;
     for (const g of groups) {
       if (g.section && g.section !== lastSection) {
@@ -3928,20 +3941,18 @@
       pills += g.ok ? '<span class="gcr-wpill ok">✓ covered</span>'
                     : `<span class="gcr-wpill short">${tab.tiered ? 'short' : `${g.rows.length - g.covered} short`}</span>`;
       const sub = g.days ? `<span class="gcr-wsub">${escapeHtml(g.where)}${g.where ? ' · ' : ''}${g.days}</span>` : '';
-      let total;
+      // Tiered families show each tier's shortfall under its tile, so the
+      // footer is only needed once a family is covered.
+      let total = '';
       if (tab.tiered) {
-        total = g.ok
-          ? `<span class="gcr-wok">✓ Covered${g.crafted ? ' with crafting' : ''}</span>`
-          : '<span>Still short</span>' + g.short.map(r =>
-              `<span class="gcr-wshort" title="${escapeHtml(r.name)}"><i style="background-image:url('/images/mats/${escapeHtml(r.img || '')}.png');` +
-              `background-color:rgba(0,0,0,0.35)"></i>−${r.short}</span>`).join('');
+        if (g.ok) total = `<span class="gcr-wok">✓ Covered${g.crafted ? ' with crafting' : ''}</span>`;
       } else {
         total = `<span><b>${g.covered}</b> of <b>${g.rows.length}</b> covered</span>`;
       }
-      const tiles = g.rows.map(r => tileHtml(r, { rarity: true, colour: true })).join('');
+      const tiles = g.rows.map(r => tileHtml(r, { rarity: true, colour: true, shortLine: tab.tiered && !g.ok })).join('');
       html += `<div class="gcr-wboss${g.ok ? ' covered' : ''}">` +
               `<div class="gcr-whead"><span class="gcr-wname">${escapeHtml(g.label)}${sub}</span>${pills}</div>` +
-              `<div class="gcr-wtiles">${tiles}</div><div class="gcr-wtotal">${total}</div></div>`;
+              `<div class="gcr-wtiles">${tiles}</div>${total ? `<div class="gcr-wtotal">${total}</div>` : ''}</div>`;
     }
     grid.innerHTML = html;
     wireTiles(grid, scroll);
@@ -4329,9 +4340,34 @@
     const fullIn = document.createElement('small');
     fullIn.className = 'rp-full';
     fullIn.textContent = `+1 every 8 min · ${rpFullIn(s)}`;
+    // Conversions, as in game: 60 Original -> 1 Condensed (max 5);
+    // Transient or Fragile Resin -> 60 Original (may go above 200).
+    const convert = (label, title, can, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'rp-conv';
+      b.textContent = label;
+      b.title = title;
+      b.disabled = !can;
+      b.addEventListener('click', () => {
+        const t = rpLoad();
+        const wasFull = t.original >= RP_CAP;
+        fn(t);
+        // Below the cap again: regeneration starts from now.
+        if (wasFull && t.original < RP_CAP) t.at = Date.now();
+        rpSave(t);
+        renderMaterials();
+      });
+      return b;
+    };
+    const both = (...nodes) => { const w = document.createElement('span'); w.className = 'rp-extra'; nodes.forEach(n => w.appendChild(n)); return w; };
     bar.appendChild(field('Original', 'original', RP_CAP, fullIn));
-    bar.appendChild(field('Condensed', 'condensed', RP_CONDENSED_MAX));
-    bar.appendChild(field('Transient', 'transient'));
+    bar.appendChild(field('Condensed', 'condensed', RP_CONDENSED_MAX,
+      convert('＋ Make', s.condensed >= RP_CONDENSED_MAX ? 'Condensed Resin is full (5)' : s.original < 60 ? 'Needs 60 Original Resin' : 'Make 1 Condensed Resin from 60 Original Resin',
+        s.original >= 60 && s.condensed < RP_CONDENSED_MAX, (t) => { t.original -= 60; t.condensed += 1; })));
+    bar.appendChild(field('Transient', 'transient', null,
+      convert('Use +60', s.transient > 0 ? 'Use 1 Transient Resin: +60 Original Resin' : 'No Transient Resin',
+        s.transient > 0, (t) => { t.transient -= 1; t.original += 60; })));
     const seg = (choices, value, onPick, disabledTitle) => {
       const g = document.createElement('span');
       g.className = 'rp-seg';
@@ -4345,8 +4381,10 @@
       return g;
     };
     const setOpt = (k, v) => { const t = rpLoad(); t[k] = v; rpSave(t); renderMaterials(); };
-    bar.appendChild(field('Fragile', 'fragile', null,
-      seg([[true, 'Use'], [false, 'Keep']], s.useFragile, (v) => setOpt('useFragile', v))));
+    bar.appendChild(field('Fragile', 'fragile', null, both(
+      convert('Use +60', s.fragile > 0 ? 'Use 1 Fragile Resin: +60 Original Resin' : 'No Fragile Resin',
+        s.fragile > 0, (t) => { t.fragile -= 1; t.original += 60; }),
+      seg([[true, 'Plan it'], [false, 'Keep']], s.useFragile, (v) => setOpt('useFragile', v)))));
     const first = document.createElement('span');
     first.className = 'rp-res';
     first.appendChild(document.createTextNode('Spend first'));
@@ -4939,7 +4977,19 @@
       only.className = 'gcr-chip' + (matShortfallsOnly ? ' on' : '');
       only.textContent = 'Only shortfalls';
       only.addEventListener('click', () => { matShortfallsOnly = !matShortfallsOnly; renderMaterials(); });
-      filters.appendChild(filterRow('SHOW', [only]));
+      const chips = [only];
+      if (tab.days) {
+        const wd = serverWeekday();
+        for (const [d, label] of [[1, 'Mon/Thu'], [2, 'Tue/Fri'], [3, 'Wed/Sat']]) {
+          const c = document.createElement('button');
+          c.className = 'gcr-chip' + (matDayPairs.has(d) ? ' on' : '') + (wd === d || wd === d + 3 ? ' today' : '');
+          c.textContent = label;
+          c.title = (wd === d || wd === d + 3 ? 'Open today. ' : '') + 'Show only families farmable on these days';
+          c.addEventListener('click', () => { if (matDayPairs.has(d)) matDayPairs.delete(d); else matDayPairs.add(d); renderMaterials(); });
+          chips.push(c);
+        }
+      }
+      filters.appendChild(filterRow('SHOW', chips));
       modal.appendChild(filters);
     }
 
