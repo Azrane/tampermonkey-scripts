@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.13.1
+// @version      1.13.2
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.13.1';
+  const VERSION = '1.13.2';
 
   // ============================================================
   // 1. Settings
@@ -2538,9 +2538,11 @@
     }
     .gcr-wtiles { flex-wrap: wrap; }
     .gcr-wsub {
-      display: block; white-space: normal; text-shadow: none; margin-top: 1px;
+      display: flex; gap: 4px; white-space: nowrap; text-shadow: none; margin-top: 1px; min-width: 0;
       font: 600 11px Montserrat, sans-serif; color: rgba(236,229,216,0.6);
     }
+    .gcr-wsub .w { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .gcr-wsub .d { flex: none; }
     .gcr-wsection {
       grid-column: 1 / -1; margin: 4px 2px -4px;
       font: 800 12px Montserrat, sans-serif; letter-spacing: 1px; text-transform: uppercase;
@@ -3802,7 +3804,9 @@
         g.label = names[sub] || (typeof sub === 'string' ? sub : rows[0].name);
         const m0 = rows[0].m;
         if (tab.days && Array.isArray(m0.days)) {
-          g.days = m0.days.filter(d => d !== 0).map(d => DAY_NAMES[d]).join(' / ');
+          const open = m0.days.filter(d => d !== 0);
+          g.days = open.map(d => DAY_NAMES[d][0]).join('/');      // M/T, T/F, W/S
+          g.daysFull = open.map(d => DAY_NAMES[d]).join(' / ');
           g.dayNums = m0.days.slice();
           g.where = names[(m0.source || [])[0]] || '';
         }
@@ -3936,7 +3940,11 @@
       let pills = '';
       pills += g.ok ? '<span class="gcr-wpill ok">✓ covered</span>'
                     : `<span class="gcr-wpill short">${tab.tiered ? 'short' : `${g.rows.length - g.covered} short`}</span>`;
-      const sub = g.days ? `<span class="gcr-wsub">${escapeHtml(g.where)}${g.where ? ' · ' : ''}${g.days}</span>` : '';
+      // One line: a long domain name is cut with "…" so the days stay visible.
+      const sub = g.days
+        ? `<span class="gcr-wsub" title="${escapeHtml(`${g.where}${g.where ? ' · ' : ''}${g.daysFull}`)}">` +
+          `${g.where ? `<span class="w">${escapeHtml(g.where)}</span><span class="d">·</span>` : ''}<span class="d">${g.days}</span></span>`
+        : '';
       // Tiered families show each tier's shortfall under its tile, so the
       // footer is only needed once a family is covered.
       let total = '';
