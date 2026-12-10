@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.13.3
+// @version      1.14.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.13.3';
+  const VERSION = '1.14.0';
 
   // ============================================================
   // 1. Settings
@@ -172,7 +172,8 @@
   function cls(own, ...natives) { return [own, ...natives.map(nc)].filter(Boolean).join(' '); }
 
   // In-page messages and confirmations, instead of the browser's pop-ups.
-  function notify(msg, bad) {
+  // action: optional { label, fn } shown as a link (e.g. Undo).
+  function notify(msg, bad, action) {
     document.querySelectorAll('.gct-toast').forEach(t => t.remove());
     const t = document.createElement('div');
     t.className = 'gct-toast' + (bad ? ' bad' : '');
@@ -180,8 +181,16 @@
     t.title = 'Click to dismiss';
     t.style.bottom = `${bottomReserve() + 24}px`;
     t.addEventListener('click', () => t.remove());
+    if (action) {
+      const a = document.createElement('button');
+      a.type = 'button';
+      a.className = 'gct-act';
+      a.textContent = action.label;
+      a.addEventListener('click', (e) => { e.stopPropagation(); t.remove(); action.fn(); });
+      t.appendChild(a);
+    }
     document.body.appendChild(t);
-    setTimeout(() => t.remove(), bad ? 9000 : 5000);
+    setTimeout(() => t.remove(), action ? 12000 : bad ? 9000 : 5000);
   }
   const notifyBad = (msg) => notify(msg, true);
   function escapeHtml(s) {
@@ -378,6 +387,8 @@
       padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff; white-space: pre-line;
       background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
     .gct-toast.bad { background: rgba(160,60,20,0.97); }
+    .gct-act { margin-left: 12px; font: 700 13px Montserrat, sans-serif; color: #ffd780; background: none; border: none;
+      text-decoration: underline; cursor: pointer; padding: 0; }
     .gcm-health { margin: 0 0 12px; padding: 10px 12px; border-radius: 6px; background: rgba(160,60,20,0.35); border: 1px solid rgba(255,150,90,0.6);
       font: 600 13px/1.45 Montserrat, sans-serif; color: #ece5d8; }
     .gcm-health b { color: #ffb86b; }
@@ -497,45 +508,6 @@
   document.head.appendChild(coreStyle);
 
   let panel = null; // { root, draft }
-
-  function radioWidget(o, draft, onPick) {
-    const choices = o.choices || [[false, 'Off'], [true, 'On']];
-    const wrap = document.createElement('div');
-    wrap.className = cls('gcm-radio', 'Radio_radio') + (parentsOn(draft, o) ? '' : ' gcm-off');
-    wrap.setAttribute('data-gcm-opt', o.key);
-    const label = document.createElement('div');
-    label.className = cls('gcm-label', 'Radio_radioLabel');
-    label.appendChild(document.createTextNode(o.label));
-    if (o.info) {
-      const i = document.createElement('span');
-      i.className = 'gcm-info';
-      i.textContent = 'i';
-      i.title = o.info;
-      label.appendChild(i);
-    }
-    wrap.appendChild(label);
-    const opts = document.createElement('div');
-    opts.className = cls('gcm-options', 'Radio_options');
-    for (const [val, text] of choices) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = cls('gcm-option', 'Radio_option');
-      b.style.width = `${100 / choices.length}%`;
-      const on = draft[o.key] === val;
-      b.style.color = on ? 'rgb(0, 0, 0)' : 'rgb(204, 204, 204)';
-      b.setAttribute('data-gcm-val', String(val));
-      if (on) {
-        const sel = document.createElement('div');
-        sel.className = cls('gcm-selected', 'Radio_selected');
-        b.appendChild(sel);
-      }
-      b.appendChild(document.createTextNode(text));
-      b.addEventListener('click', () => onPick(val));
-      opts.appendChild(b);
-    }
-    wrap.appendChild(opts);
-    return wrap;
-  }
 
   // The window's pages. Each feature card has a master switch (its key) and
   // the options that belong to it; `chips` groups many on/off options into one
@@ -954,6 +926,19 @@
       name = (it && dict[it.name]) || (it && it.img) || `#${entry.itemId}`;
     }
     if (!cur || typeof cur.level !== 'number' || typeof cur.ascension !== 'number') return null;
+    // Picture and a short line of facts for the preview.
+    let img = '', meta = '';
+    const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : '');
+    if (entry.custom) {
+      const ci = entry.item && entry.item.img;
+      if (ci) img = `/images/char/small/${ci}.png`;
+      meta = `Custom ${isWeapon ? 'weapon' : 'character'}`;
+    } else {
+      const it = (isWeapon ? hub.weapons : hub.characters || {})[entry.itemId];
+      if (it && it.img) img = isWeapon ? `/images/weapons/regular/${it.img}.png` : `/images/char/small/${it.img}.png`;
+      if (it) meta = [stars ? `${stars}★` : '', isWeapon ? cap(it.type) : [it.element && it.element !== 'none' ? cap(it.element) : '', cap(it.weapon)].filter(Boolean).join(' · ')]
+        .filter(Boolean).join(' ');
+    }
     // 1★/2★ weapons stop at 70 (ascension 4). None are on the site today, but
     // an impossible goal would make the planner ask for materials that don't exist.
     const maxAsc = isWeapon && typeof stars === 'number' && stars <= 2 ? 4 : 6;
@@ -962,7 +947,7 @@
       if (el) name = `${name} (${el})`;
       cur = Object.assign({}, cur, { talents: talentsView(cur.talents) });
     }
-    return { entry, isWeapon, cur, name, stars, maxAsc, paused: !!entry.data.paused };
+    return { entry, isWeapon, cur, name, stars, maxAsc, img, meta, paused: !!entry.data.paused };
   }
 
   // ============================================================
@@ -1064,33 +1049,37 @@
   function plan(opts) {
     const hub = findHub();
     if (!hub) return { error: 'Could not reach the planner’s data. The site may have changed; nothing was done.' };
+    const info = sectionsInfo();
     let member = null;
     if (opts.scope !== 'all') {
-      const info = sectionsInfo();
       if (!info) return { error: 'Sections aren’t available right now, so a section can’t be chosen.' };
       member = info.membership();
       if (!member) return { error: 'Could not read which cards are in which section.' };
+    } else if (info) {
+      try { member = info.membership(); } catch (e) { member = null; }  // only for grouping
     }
+    const target = opts.mode === 'max' ? MAX_TARGET : opts;
     const ns = namespaces();
     const changes = [];
     let paused = 0, unreadable = 0, unchanged = 0, skipped = 0;
     const seen = {};
     hub.selection.forEach((entry, i) => {
       const id = identity(entry, seen);
-      if (member && member[i] !== opts.scope) return;
+      if (opts.scope !== 'all' && member && member[i] !== opts.scope) return;
       const d = describe(hub, entry, ns);
       if (!d) { unreadable++; return; }
       if (d.isWeapon ? !opts.weapons : !opts.chars) { skipped++; return; }
-      if (d.paused) { paused++; return; }
-      const g = opts.mode === 'next' ? nextGoal(d) : targetGoal(d, d.isWeapon ? opts.weapon : opts.char);
+      if (d.paused) { paused++; if (!opts.includePaused) return; }
+      const g = opts.mode === 'next' ? nextGoal(d) : targetGoal(d, d.isWeapon ? target.weapon : target.char);
       if (sameGoal(entry.data, g)) { unchanged++; return; }
-      changes.push({ index: i, id, name: d.name, isWeapon: d.isWeapon, before: {
+      changes.push({ index: i, id, name: d.name, isWeapon: d.isWeapon, img: d.img, meta: d.meta, paused: d.paused,
+        section: member ? member[i] || null : null, before: {
         level: entry.data.level, ascension: entry.data.ascension,
         talents: Array.isArray(entry.data.talents) ? deepCopy(entry.data.talents) : undefined
       }, after: g, atCurrent: pairGE({ level: d.cur.level, ascension: d.cur.ascension }, g) &&
                               (!g.talents || g.talents.every((t, k) => t <= ((d.cur.talents || [])[k] || 0))) });
     });
-    return { hub, changes, paused, unreadable, unchanged, skipped, total: hub.selection.length };
+    return { hub, changes, paused, unreadable, unchanged, skipped, total: hub.selection.length, sections: info ? info.list : [] };
   }
 
   function deepCopy(x) { return JSON.parse(JSON.stringify(x)); }
@@ -1132,7 +1121,7 @@
         again.changes.some((c, i) => c.id !== shown.changes[i].id)) {
       return 'The planner changed while this was open. Nothing was done; check the list and try again.';
     }
-    const undoRec = { kind: opts.mode === 'next' ? 'Next step' : 'Set Goals', at: Date.now(), total: again.total,
+    const undoRec = { kind: opts.mode === 'next' ? 'Next step' : opts.mode === 'max' ? 'Max' : 'Set Goals', at: Date.now(), total: again.total,
       entries: again.changes.map(c => ({ id: c.id, before: c.before, after: c.after })) };
     const err = commit(again.hub, again.changes.map(c => ({ index: c.index, goal: c.after })));
     if (err) return `Aborted — ${err}. Nothing was changed.`;
@@ -1149,15 +1138,7 @@
   }
 
   // Small message at the bottom of the screen instead of browser pop-ups.
-  function toast(msg, bad) {
-    document.querySelectorAll('.gsg-toast').forEach(t => t.remove());
-    const t = document.createElement('div');
-    t.className = 'gsg-toast' + (bad ? ' bad' : '');
-    t.textContent = msg;
-    t.style.bottom = `${bottomReserve() + 24}px`;
-    document.body.appendChild(t);
-    setTimeout(() => t.remove(), bad ? 7000 : 4500);
-  }
+  function toast(msg, bad, action) { notify(msg, bad, action); }
 
   // Undo matches entries by identity, not position, so reordering since the
   // change (e.g. Sync order) doesn't matter. An entry whose goal was edited
@@ -1196,8 +1177,9 @@
   // The Set Goals pane (laid out like the site's character edit pane)
   // ============================================================
   const PANE_KEY = 'gc-set-goals-v1';
+  const MAX_TARGET = { char: { level: 89, ascension: 6, talents: [8, 8, 8] }, weapon: { level: 89, ascension: 6 } };
   const DEFAULTS = {
-    mode: 'target', scope: 'all', chars: true, weapons: false,
+    mode: 'target', scope: 'all', chars: true, weapons: false, includePaused: true,
     char: { level: 89, ascension: 6, talents: [8, 8, 8] },
     weapon: { level: 89, ascension: 6 }
   };
@@ -1205,10 +1187,11 @@
     let s = {};
     try { s = JSON.parse(localStorage.getItem(PANE_KEY) || '{}') || {}; } catch (e) { s = {}; }
     const o = deepCopy(DEFAULTS);
-    if (s.mode === 'next') o.mode = 'next';
+    if (s.mode === 'next' || s.mode === 'max') o.mode = s.mode;
     if (typeof s.scope === 'string') o.scope = s.scope;
     if (typeof s.chars === 'boolean') o.chars = s.chars;
     if (typeof s.weapons === 'boolean') o.weapons = s.weapons;
+    if (typeof s.includePaused === 'boolean') o.includePaused = s.includePaused;
     const okLv = (x) => x && Number.isInteger(x.level) && x.level >= 0 && x.level <= 89 &&
                         Number.isInteger(x.ascension) && x.ascension >= 0 && x.ascension <= 6;
     if (okLv(s.char) && Array.isArray(s.char.talents) && s.char.talents.length === 3 &&
@@ -1219,92 +1202,80 @@
   function savePaneState(o) { try { localStorage.setItem(PANE_KEY, JSON.stringify(o)); } catch (e) { /* ignore */ } }
 
   const paneCss = `
-    .gsg-modal { width: min(560px, 96vw); grid-template-rows: auto 1fr auto; }
-    .gsg-title { padding: 10px 14px; text-align: center; font-size: 24px; font-weight: 800; color: #ece5d8;
-      text-shadow: 0 1px 3px rgba(0,0,0,0.6);
-      background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
-    .gsg-content { overflow: auto; padding: 6px 14px; min-height: 0; }
-    .gsg-sec { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.08); }
-    .gsg-sec:last-child { border-bottom: none; }
-    .gsg-name { text-align: center; color: #ffd780; font-size: 18px; font-weight: 700; margin-bottom: 6px; }
-    .gsg-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 8px 16px; }
-    .gsg-row + .gsg-row { margin-top: 8px; }
-    .gsg-field { display: flex; flex-direction: column; align-items: center; }
-    .gsg-field > h3 { text-align: center; font-size: 15px; font-weight: 600; color: #ccc; margin-bottom: 3px; }
-    .gsg-off { opacity: 0.35; pointer-events: none; }
-    .gsg-hint { text-align: center; font-size: 11.5px; color: rgba(236,229,216,0.55); margin-top: 6px; }
-    .gsg-radio .gcm-option { font-size: 14px; padding: 4px 6px; }
-    .gsg-radio.gsg-many .gcm-options { flex-wrap: wrap; }
-    .gsg-radio.gsg-many .gcm-option { flex: 1 0 auto; width: auto !important; min-width: 30%; }
-    .gsg-list { max-height: min(240px, 32vh); overflow: auto; padding: 2px 4px;
-      background: rgba(0,0,0,0.25); border-radius: 5px; box-shadow: inset 0 0 4px rgba(0,0,0,0.6); }
-    .gsg-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 3px 10px; align-items: center;
-      font-size: 12.5px; font-weight: 600; color: #ece5d8; padding: 4px 2px; }
-    .gsg-grid .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .gsg-grid .k { font-size: 10px; color: rgba(236,229,216,0.45); text-transform: uppercase; letter-spacing: 0.5px; }
-    .gsg-grid .o { color: rgba(236,229,216,0.5); text-decoration: line-through; text-align: right; white-space: nowrap; }
-    .gsg-grid .w { color: #8de3a6; white-space: nowrap; }
-    .gsg-grid .w i { font-style: normal; color: rgba(236,229,216,0.4); }
-    .gsg-grid .w small { color: rgba(236,229,216,0.5); font-size: 10.5px; }
-    .gsg-empty { text-align: center; font-size: 13px; color: rgba(236,229,216,0.6); padding: 10px; }
-    .gsg-note { text-align: center; font-size: 11.5px; color: rgba(236,229,216,0.6); margin-top: 6px; }
-    .gsg-err { text-align: center; font-size: 13px; font-weight: 600; color: #ff8a8a; margin-top: 6px; }
-    .gsg-foot { display: flex; justify-content: center; gap: 70px; padding: 10px; }
-    .gsg-foot button[disabled] { opacity: 0.35; cursor: default; }
+    .gsg-root { position: fixed; inset: 0; z-index: 10000; background: rgba(10,10,20,0.8); display: flex; align-items: center;
+      justify-content: center; font-family: Montserrat, sans-serif; color: #ece5d8; }
+    .gsg-win { width: min(900px, calc(100vw - 16px)); max-height: calc(100vh - 16px); display: flex; flex-direction: column;
+      background: #1e2231; border-radius: 8px; border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 0 10px rgba(0,0,0,0.9); overflow: hidden; }
+    .gsg-head { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px; flex: none; font: 800 17px Montserrat, sans-serif;
+      text-shadow: 0 1px 2px #000; background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
+    .gsg-head small { font: 600 12px Montserrat, sans-serif; opacity: 0.85; }
+    .gsg-cols { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); min-height: 0; flex: 1; }
+    .gsg-left { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; border-right: 1px solid rgba(255,255,255,0.08); overflow: auto; }
+    .gsg-lbl { font: 700 11px Montserrat, sans-serif; color: #ffd780; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 5px; }
+    .gsg-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .gsg-chip { font: 600 12px Montserrat, sans-serif; padding: 4px 10px; border-radius: 14px; border: 1px solid rgba(56,166,194,0.5);
+      background: rgba(0,0,0,0.25); color: #ccc; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; }
+    .gsg-chip.on { background: #38a6c2; color: #000; border-color: #38a6c2; }
+    .gsg-chip i { width: 8px; height: 8px; border-radius: 50%; }
+    .gsg-chip.opt { border-style: dashed; }
+    .gsg-chip.opt.on { border-style: solid; }
+    .gsg-hint { font: 600 11px/1.4 Montserrat, sans-serif; color: rgba(236,229,216,0.5); margin-top: 5px; }
+    .gsg-card { border-radius: 7px; background: rgba(0,0,0,0.22); padding: 9px 10px; display: flex; flex-direction: column; gap: 8px; }
+    .gsg-card.off .gsg-fields { opacity: 0.4; pointer-events: none; }
+    .gsg-ct { display: flex; align-items: center; gap: 8px; font: 700 13px Montserrat, sans-serif; }
+    .gsg-sw { margin-left: auto; width: 34px; height: 18px; border-radius: 9px; background: #38a6c2; position: relative; border: none; cursor: pointer; padding: 0; }
+    .gsg-sw::after { content: ''; position: absolute; top: 2px; left: 18px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+    .gsg-sw.off { background: rgba(255,255,255,0.2); }
+    .gsg-sw.off::after { left: 2px; }
+    .gsg-fields { display: flex; flex-direction: column; gap: 8px; }
+    .gsg-row { display: flex; align-items: center; gap: 8px; font: 600 12px Montserrat, sans-serif; color: rgba(236,229,216,0.8); }
+    .gsg-row > span:first-child { width: 50px; flex: none; }
+    .gsg-tal { display: grid; grid-template-columns: repeat(3, auto); gap: 2px 6px; }
+    .gsg-tal > em { font: 600 10px Montserrat, sans-serif; font-style: normal; color: rgba(236,229,216,0.5); text-align: center; }
+    .gsg-step { display: inline-flex; align-items: center; border-radius: 13px; background: #ece5d8; color: #1e1e28; font: 700 13px Montserrat, sans-serif; overflow: hidden; }
+    .gsg-step button { width: 24px; height: 24px; border: none; background: rgba(0,0,0,0.12); color: #1e1e28; font: 700 14px Montserrat, sans-serif; cursor: pointer; padding: 0; }
+    .gsg-step button:disabled { opacity: 0.3; cursor: default; }
+    .gsg-step .v { min-width: 34px; text-align: center; padding: 0 4px; border: none; background: none; font: 700 13px Montserrat, sans-serif; color: #1e1e28; }
+    .gsg-step button.v { cursor: pointer; width: auto; height: auto; }
+    .gsg-tal .gsg-step .v { min-width: 20px; }
+    .gsg-right { display: flex; flex-direction: column; min-height: 0; }
+    .gsg-rhead { display: flex; align-items: baseline; gap: 8px; padding: 10px 14px 8px; font: 700 14px Montserrat, sans-serif; border-bottom: 1px solid rgba(255,255,255,0.06); flex-wrap: wrap; }
+    .gsg-rhead small { font: 600 11px Montserrat, sans-serif; color: rgba(236,229,216,0.55); }
+    .gsg-list { overflow: auto; padding: 6px 10px 10px; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+    .gsg-grp { font: 700 10px Montserrat, sans-serif; color: rgba(236,229,216,0.55); letter-spacing: 0.5px; text-transform: uppercase; margin: 6px 4px 2px;
+      display: flex; align-items: center; gap: 5px; }
+    .gsg-grp i { width: 8px; height: 8px; border-radius: 50%; }
+    .gsg-it { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 6px; background: rgba(0,0,0,0.2); }
+    .gsg-por { width: 32px; height: 32px; border-radius: 6px; background: rgba(255,255,255,0.06) center / cover no-repeat; }
+    .gsg-nm { font: 700 13px Montserrat, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .gsg-nm small { display: block; font: 600 10px Montserrat, sans-serif; color: rgba(236,229,216,0.5); overflow: hidden; text-overflow: ellipsis; }
+    .gsg-nm .pz { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; font: 700 9px/15px Montserrat, sans-serif;
+      background: rgba(255,184,107,0.2); color: #ffb86b; vertical-align: middle; }
+    .gsg-ch { font: 600 12px Montserrat, sans-serif; white-space: nowrap; text-align: right; }
+    .gsg-ch s { color: rgba(236,229,216,0.45); }
+    .gsg-ch b { color: #8de3a6; }
+    .gsg-ch small { display: block; font-size: 10px; color: rgba(236,229,216,0.5); }
+    .gsg-empty { text-align: center; font: 600 13px Montserrat, sans-serif; color: rgba(236,229,216,0.6); padding: 24px 10px; }
+    .gsg-err { font: 600 13px Montserrat, sans-serif; color: #ff8a8a; padding: 10px 14px 0; }
+    .gsg-foot { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.2); flex: none; }
+    .gsg-foot .s { font: 600 12px Montserrat, sans-serif; color: rgba(236,229,216,0.6); min-width: 0; }
+    .gsg-btn { font: 700 13px Montserrat, sans-serif; padding: 7px 16px; border-radius: 16px; border: none; cursor: pointer; white-space: nowrap; }
+    .gsg-btn.no { margin-left: auto; background: rgba(219,207,184,0.18); color: #ece5d8; }
+    .gsg-btn.yes { background: rgb(20,167,108); color: #fff; }
+    .gsg-btn.yes:disabled { opacity: 0.35; cursor: default; }
     .gsg-lvpick { position: absolute; z-index: 10060; }
     .gsg-lvback { position: fixed; inset: 0; z-index: 10055; }
-    .gsg-toast { position: fixed; left: 50%; transform: translateX(-50%); z-index: 100000; max-width: min(520px, 92vw);
-      padding: 10px 14px; border-radius: 8px; font: 600 14px/1.4 Montserrat, sans-serif; color: #fff;
-      background: rgba(30,34,49,0.97); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 4px 18px rgba(0,0,0,0.5); }
-    .gsg-toast.bad { background: rgba(185,28,28,0.95); }
+    @media (max-width: 700px) {
+      .gsg-head small { display: none; }
+      .gsg-cols { grid-template-columns: 1fr; overflow: auto; }
+      .gsg-left { border-right: none; border-bottom: 1px solid rgba(255,255,255,0.08); overflow: visible; }
+      .gsg-list { overflow: visible; }
+      .gsg-foot .s .long { display: none; }
+    }
   `;
   const styleEl = document.createElement('style');
   styleEl.textContent = paneCss;
   document.head.appendChild(styleEl);
-
-  function incDec(kind, disabled, onClick) {
-    const k = kind === 'dec' ? 'IncDecButtons_dec' : 'IncDecButtons_inc';
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = cls('', disabled ? 'IncDecButtons_disable' : 'IncDecButtons_button', k);
-    for (const part of ['IncDecButtons_glow', 'IncDecButtons_innerborder', 'IncDecButtons_inner']) {
-      const d = document.createElement('div');
-      d.className = cls('', part, k);
-      b.appendChild(d);
-    }
-    const img = document.createElement('div');
-    img.className = cls('', 'IncDecButtons_img', kind === 'dec' ? 'IncDecButtons_minus' : 'IncDecButtons_plus');
-    b.appendChild(img);
-    if (!disabled) b.addEventListener('click', onClick);
-    return b;
-  }
-
-  function levelField(title, v, onChange) {
-    const f = document.createElement('div');
-    f.className = 'gsg-field';
-    const h = document.createElement('h3');
-    h.textContent = title;
-    f.appendChild(h);
-    const ls = document.createElement('div');
-    ls.className = nc('LevelSelect_levelSelect');
-    const sw = document.createElement('div');
-    sw.className = nc('LevelSelect_selectWrapper');
-    sw.appendChild(incDec('dec', v.level === 0 && v.ascension === 0,
-      () => { const [l, a] = lvDec(v.level, v.ascension); onChange({ level: l, ascension: a }); }));
-    const sel = document.createElement('button');
-    sel.type = 'button';
-    sel.className = nc('LevelSelect_select');
-    sel.innerHTML = `<div class="${nc('LevelSelect_inner')}"></div><div class="${nc('LevelSelect_border')}"></div>` +
-      `<div class="${nc('LevelSelect_label')}"><p>${v.level + 1}</p>${starred(v.level, v.ascension) ? `<div class="${nc('LevelSelect_star')}"></div>` : ''}</div>` +
-      `<div class="${nc('LevelSelect_arrowWrapper')}"><div class="${nc('LevelSelect_arrow')}"></div></div>`;
-    sel.addEventListener('click', () => openLevelPicker(sel, onChange));
-    sw.appendChild(sel);
-    sw.appendChild(incDec('inc', v.level >= 89,
-      () => { const [l, a] = lvInc(v.level, v.ascension); onChange({ level: l, ascension: a }); }));
-    ls.appendChild(sw);
-    f.appendChild(ls);
-    return f;
-  }
 
   // The site's drop-down of 14 levels, in the same classes.
   function openLevelPicker(anchor, onChange) {
@@ -1330,237 +1301,230 @@
     });
     document.body.appendChild(back);
     document.body.appendChild(box);
-    // Keep it on screen.
     const br = box.getBoundingClientRect();
     if (br.bottom > window.innerHeight - 8) box.style.top = `${window.scrollY + Math.max(8, window.innerHeight - br.height - 8)}px`;
     if (br.right > window.innerWidth - 8) box.style.left = `${window.scrollX + Math.max(8, window.innerWidth - br.width - 8)}px`;
   }
 
-  function crementField(title, value, min, max, onChange) {
-    const f = document.createElement('div');
-    f.className = cls('gsg-field', 'CrementInput_crement');
-    const h = document.createElement('h3');
-    h.textContent = title;
-    f.appendChild(h);
-    const ui = document.createElement('div');
-    ui.className = nc('CrementInput_interface');
-    ui.appendChild(incDec('dec', value <= min, () => onChange(value - 1)));
-    const iw = document.createElement('div');
-    iw.className = nc('CrementInput_input');
-    const box = document.createElement('div');
-    box.className = nc('Input_input');
-    box.innerHTML = `<div class="${nc('Input_glow')}"></div><div class="${nc('Input_innerborder')}"></div>`;
-    const input = document.createElement('input');
-    input.className = nc('Input_inner');
-    input.type = 'number';
-    input.style.fontSize = '20px';
-    input.style.color = 'black';
-    input.value = String(value);
-    input.addEventListener('focus', () => input.select());
-    input.addEventListener('keyup', (e) => { if (e.key === 'Enter') input.blur(); });
-    input.addEventListener('change', () => {
-      const n = parseInt(input.value, 10);
-      onChange(Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : value);
-    });
-    box.appendChild(input);
-    iw.appendChild(box);
-    ui.appendChild(iw);
-    ui.appendChild(incDec('inc', value >= max, () => onChange(value + 1)));
-    f.appendChild(ui);
-    return f;
+  const el = (tag, cl, text) => { const e = document.createElement(tag); if (cl) e.className = cl; if (text != null) e.textContent = text; return e; };
+  // − value + ; the value itself can be a button (the level list).
+  function stepper(text, canDec, canInc, onDec, onInc, onValue) {
+    const w = el('span', 'gsg-step');
+    const dec = el('button', '', '−'); dec.type = 'button'; dec.disabled = !canDec; dec.addEventListener('click', onDec);
+    const v = el(onValue ? 'button' : 'span', 'v', text);
+    if (onValue) { v.type = 'button'; v.title = 'Pick a level'; v.addEventListener('click', () => onValue(v)); }
+    const inc = el('button', '', '+'); inc.type = 'button'; inc.disabled = !canInc; inc.addEventListener('click', onInc);
+    w.appendChild(dec); w.appendChild(v); w.appendChild(inc);
+    return w;
   }
-
-  function colorButton(color, img, title, onClick) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.title = title;
-    b.className = nc('ColorButton_button');
-    b.innerHTML = `<div class="${nc('ColorButton_glow')}"></div><div class="${nc('ColorButton_innerborder')}"></div>` +
-      `<div class="${nc('ColorButton_inner')}" style="background-color:${color}"></div>` +
-      `<div class="${nc('ColorButton_img')}"><div class="containedImage" style="background-image:url('${img}')"></div></div>`;
-    b.addEventListener('click', onClick);
-    return b;
+  function levelStepper(v, onChange) {
+    return stepper(fmtLevel(v.level, v.ascension), !(v.level === 0 && v.ascension === 0), v.level < 89,
+      () => { const [l, a] = lvDec(v.level, v.ascension); onChange({ level: l, ascension: a }); },
+      () => { const [l, a] = lvInc(v.level, v.ascension); onChange({ level: l, ascension: a }); },
+      (anchor) => openLevelPicker(anchor, onChange));
+  }
+  function chip(label, on, onClick, extra) {
+    const c = el('button', 'gsg-chip' + (on ? ' on' : '') + (extra ? ` ${extra}` : ''));
+    c.type = 'button';
+    c.textContent = label;
+    c.addEventListener('click', onClick);
+    return c;
   }
 
   let pane = null;
 
-  function radio(key, label, choices, value, onPick) {
-    const w = radioWidget({ key, label, choices }, { [key]: value }, onPick);
-    w.classList.add('gsg-radio');
-    if (choices.length > 3) w.classList.add('gsg-many');
-    return w;
-  }
-
-  function section(title, ...nodes) {
-    const s = document.createElement('div');
-    s.className = 'gsg-sec';
-    if (title) {
-      const n = document.createElement('div');
-      n.className = 'gsg-name';
-      n.textContent = title;
-      s.appendChild(n);
-    }
-    nodes.forEach(x => x && s.appendChild(x));
-    return s;
-  }
-  function row(...nodes) {
-    const r = document.createElement('div');
-    r.className = 'gsg-row';
-    nodes.forEach(x => x && r.appendChild(x));
-    return r;
-  }
-
   function renderPane() {
     if (!pane) return;
     const o = pane.state;
-    const content = pane.content;
-    const keepScroll = content.scrollTop;
     const listScroll = pane.listEl ? pane.listEl.scrollTop : 0;
-    pane.listEl = null;
-    content.innerHTML = '';
+    const leftScroll = pane.left.scrollTop;
+    pane.left.innerHTML = '';
+    pane.right.innerHTML = '';
     const upd = (fn) => { fn(); savePaneState(o); pane.error = null; renderPane(); };
+    const preset = o.mode !== 'target';   // Next step / Max set the values themselves
 
-    // Apply to
+    // Apply to (+ Include paused)
     const info = sectionsInfo();
-    const scopes = [['all', 'All active']].concat(info ? info.list.map(s => [s.id, s.name]) : []);
-    if (!scopes.some(s => s[0] === o.scope)) o.scope = 'all';
-    content.appendChild(section(null, radio('scope', 'Apply to', scopes, o.scope, (v) => upd(() => { o.scope = v; }))));
+    if (o.scope !== 'all' && !(info && info.list.some(x => x.id === o.scope))) o.scope = 'all';
+    const scope = el('div');
+    scope.appendChild(el('div', 'gsg-lbl', 'Apply to'));
+    const sc = el('div', 'gsg-chips');
+    sc.appendChild(chip('All active', o.scope === 'all', () => upd(() => { o.scope = 'all'; })));
+    for (const x of info ? info.list : []) {
+      const c = chip(x.name, o.scope === x.id, () => upd(() => { o.scope = x.id; }));
+      const dot = el('i'); dot.style.background = x.color; c.prepend(dot);
+      sc.appendChild(c);
+    }
+    const ip = chip('Include paused', o.includePaused, () => upd(() => { o.includePaused = !o.includePaused; }), 'opt');
+    ip.title = 'Also set goals on paused cards (they stay paused)';
+    sc.appendChild(ip);
+    scope.appendChild(sc);
+    pane.left.appendChild(scope);
 
-    // Preset
-    const presetHint = document.createElement('div');
-    presetHint.className = 'gsg-hint';
-    presetHint.textContent = o.mode === 'next'
-      ? 'Each entry goes one ascension star and one talent level past where it is now (talents up to 9).'
-      : 'Nothing is set below where it is now: anything already at or past the target keeps its current value.';
-    const maxBtn = radio('preset', 'Preset', [['target', 'Custom target'], ['next', 'Next step'], ['max', 'Max (90 · 9/9/9)']],
-      o.mode, (v) => upd(() => {
-        if (v === 'max') {
-          o.mode = 'target';
-          o.char = { level: 89, ascension: 6, talents: [8, 8, 8] };
-          o.weapon = { level: 89, ascension: 6 };
-        } else o.mode = v;
-      }));
-    content.appendChild(section(null, maxBtn, presetHint));
+    // Target
+    const tg = el('div');
+    tg.appendChild(el('div', 'gsg-lbl', 'Target'));
+    const tc = el('div', 'gsg-chips');
+    tc.appendChild(chip('Next step', o.mode === 'next', () => upd(() => { o.mode = 'next'; })));
+    const mx = chip('Max', o.mode === 'max', () => upd(() => { o.mode = 'max'; }));
+    mx.title = 'Level 90, talents 9/9/9; weapons 90';
+    tc.appendChild(mx);
+    tc.appendChild(chip('Custom', o.mode === 'target', () => upd(() => { o.mode = 'target'; })));
+    tg.appendChild(tc);
+    tg.appendChild(el('div', 'gsg-hint', o.mode === 'next'
+      ? 'One ascension star and one talent level past where each card is now (talents up to 9).'
+      : 'Never lowers a goal below where a card is now.'));
+    pane.left.appendChild(tg);
 
-    // Characters
-    const charOn = radio('chars', 'Characters', [[true, 'Set'], [false, 'Don’t change']], o.chars,
-      (v) => upd(() => { o.chars = v; }));
-    const charFields = document.createElement('div');
-    if (!o.chars || o.mode === 'next') charFields.className = 'gsg-off';
-    charFields.appendChild(row(levelField('Lv.', o.char, (v) => upd(() => { o.char.level = v.level; o.char.ascension = v.ascension; }))));
-    charFields.appendChild(row(...['Attack', 'Skill', 'Burst'].map((t, i) =>
-      crementField(t, o.char.talents[i] + 1, 1, 10, (n) => upd(() => { o.char.talents[i] = n - 1; })))));
-    content.appendChild(section(null, charOn, charFields));
+    // Characters / Weapons cards
+    const shownChar = o.mode === 'max' ? MAX_TARGET.char : o.char;
+    const shownWeap = o.mode === 'max' ? MAX_TARGET.weapon : o.weapon;
+    const card = (title, on, toggle, fields) => {
+      const c = el('div', 'gsg-card' + (on ? '' : ' off'));
+      const h = el('div', 'gsg-ct', title);
+      const sw = el('button', 'gsg-sw' + (on ? '' : ' off'));
+      sw.type = 'button';
+      sw.title = on ? `Setting ${title.toLowerCase()}: click to leave them alone` : `Leaving ${title.toLowerCase()} alone: click to set them`;
+      sw.setAttribute('aria-pressed', String(on));
+      sw.addEventListener('click', toggle);
+      h.appendChild(sw);
+      c.appendChild(h);
+      const f = el('div', 'gsg-fields');
+      if (preset) f.style.cssText = 'opacity:0.4;pointer-events:none';
+      fields.forEach(x => f.appendChild(x));
+      c.appendChild(f);
+      return c;
+    };
+    const lvRow = (v, set) => { const r = el('div', 'gsg-row'); r.appendChild(el('span', '', 'Level')); r.appendChild(levelStepper(v, set)); return r; };
+    const talRow = el('div', 'gsg-row');
+    talRow.appendChild(el('span', '', 'Talents'));
+    const tal = el('span', 'gsg-tal');
+    ['Attack', 'Skill', 'Burst'].forEach(t => tal.appendChild(el('em', '', t)));
+    [0, 1, 2].forEach(i => {
+      const n = shownChar.talents[i] + 1;
+      tal.appendChild(stepper(String(n), n > 1, n < 10,
+        () => upd(() => { o.char.talents[i] = n - 2; }), () => upd(() => { o.char.talents[i] = n; })));
+    });
+    talRow.appendChild(tal);
+    pane.left.appendChild(card('Characters', o.chars, () => upd(() => { o.chars = !o.chars; }),
+      [lvRow(shownChar, (v) => upd(() => { o.char.level = v.level; o.char.ascension = v.ascension; })), talRow]));
+    pane.left.appendChild(card('Weapons', o.weapons, () => upd(() => { o.weapons = !o.weapons; }),
+      [lvRow(shownWeap, (v) => upd(() => { o.weapon.level = v.level; o.weapon.ascension = v.ascension; }))]));
+    pane.left.scrollTop = leftScroll;
 
-    // Weapons
-    const weapOn = radio('weapons', 'Weapons', [[true, 'Set'], [false, 'Don’t change']], o.weapons,
-      (v) => upd(() => { o.weapons = v; }));
-    const weapFields = document.createElement('div');
-    if (!o.weapons || o.mode === 'next') weapFields.className = 'gsg-off';
-    weapFields.appendChild(row(levelField('Lv.', o.weapon, (v) => upd(() => { o.weapon.level = v.level; o.weapon.ascension = v.ascension; }))));
-    content.appendChild(section(null, weapOn, weapFields));
-
-    // Changes
-    const p = (o.chars || o.weapons) ? plan(o) : { changes: [], paused: 0, unreadable: 0, unchanged: 0, skipped: 0 };
+    // Preview
+    const p = (o.chars || o.weapons) ? plan(o) : { changes: [], paused: 0, unreadable: 0, unchanged: 0, skipped: 0, sections: [] };
     pane.plan = p;
-    const sec = section(p.error ? 'Changes' : `Changes (${p.changes.length})`);
-    if (p.error) {
-      const e = document.createElement('div');
-      e.className = 'gsg-err';
-      e.textContent = p.error;
-      sec.appendChild(e);
-    } else if (!o.chars && !o.weapons) {
-      const e = document.createElement('div');
-      e.className = 'gsg-empty';
-      e.textContent = 'Characters and Weapons are both set to “Don’t change”.';
-      sec.appendChild(e);
-    } else if (!p.changes.length) {
-      const e = document.createElement('div');
-      e.className = 'gsg-empty';
-      e.textContent = 'Nothing to change: every entry in scope already has these goals.';
-      sec.appendChild(e);
-    } else {
-      const list = document.createElement('div');
-      list.className = 'gsg-list';
-      const grid = document.createElement('div');
-      grid.className = 'gsg-grid';
-      for (const c of p.changes) {
-        const add = (cl, text) => { const s = document.createElement('span'); s.className = cl; s.textContent = text; grid.appendChild(s); return s; };
-        add('n', c.name).title = c.name;
-        add('k', c.isWeapon ? 'weapon' : 'char');
-        add('o', fmtGoal(c.before, c.isWeapon));
-        const w = add('w', '');
-        w.innerHTML = `<i>→ </i>${fmtGoal(c.after, c.isWeapon)}${c.atCurrent ? ' <small>(current)</small>' : ''}`;
+    const rh = el('div', 'gsg-rhead', 'Preview');
+    const bits = [];
+    if (!p.error) {
+      bits.push(`${p.changes.length} change${p.changes.length === 1 ? '' : 's'}`);
+      if (p.unchanged) bits.push(`${p.unchanged} already set`);
+      if (p.paused) bits.push(`${p.paused} paused${o.includePaused ? ' (included)' : ' (skipped)'}`);
+      if (p.unreadable) bits.push(`${p.unreadable} unreadable (skipped)`);
+    }
+    rh.appendChild(el('small', '', bits.join(' · ')));
+    pane.right.appendChild(rh);
+    if (pane.error) pane.right.appendChild(el('div', 'gsg-err', pane.error));
+    const list = el('div', 'gsg-list');
+    if (p.error) list.appendChild(el('div', 'gsg-empty', p.error));
+    else if (!o.chars && !o.weapons) list.appendChild(el('div', 'gsg-empty', 'Characters and Weapons are both switched off.'));
+    else if (!p.changes.length) list.appendChild(el('div', 'gsg-empty', 'Nothing to change: every card in scope already has these goals.'));
+    else {
+      // Grouped by section, in section order; cards in no section last.
+      const order = (p.sections || []).map(x => x.id).concat([null]);
+      const byId = new Map((p.sections || []).map(x => [x.id, x]));
+      const grouped = order.map(id => [id, p.changes.filter(c => (c.section || null) === id)]).filter(g => g[1].length);
+      const showHeads = grouped.length > 1 || (grouped[0] && grouped[0][0] !== null);
+      for (const [id, items] of grouped) {
+        if (showHeads) {
+          const g = el('div', 'gsg-grp');
+          const sec = id ? byId.get(id) : null;
+          if (sec) { const d = el('i'); d.style.background = sec.color; g.appendChild(d); }
+          g.appendChild(document.createTextNode(sec ? sec.name : 'Unassigned'));
+          list.appendChild(g);
+        }
+        for (const c of items) {
+          const it = el('div', 'gsg-it');
+          const por = el('span', 'gsg-por');
+          if (c.img) por.style.backgroundImage = `url('${c.img}')`;
+          it.appendChild(por);
+          const nm = el('span', 'gsg-nm', c.name);
+          nm.title = c.name;
+          if (c.paused) nm.appendChild(el('span', 'pz', 'paused'));
+          nm.appendChild(el('small', '', c.meta || (c.isWeapon ? 'Weapon' : 'Character')));
+          it.appendChild(nm);
+          const ch = el('span', 'gsg-ch');
+          ch.innerHTML = `<s>${escapeHtml(fmtGoal(c.before, c.isWeapon))}</s> → <b>${escapeHtml(fmtGoal(c.after, c.isWeapon))}</b>` +
+            (c.atCurrent ? '<small>already reached</small>' : '');
+          it.appendChild(ch);
+          list.appendChild(it);
+        }
       }
-      list.appendChild(grid);
-      sec.appendChild(list);
-      pane.listEl = list;
     }
-    const notes = [];
-    if (p.unchanged) notes.push(`${p.unchanged} already set`);
-    if (p.paused) notes.push(`${p.paused} paused (skipped)`);
-    if (p.unreadable) notes.push(`${p.unreadable} unreadable (skipped)`);
-    notes.push('Undo from ⚙ More');
-    const n = document.createElement('div');
-    n.className = 'gsg-note';
-    n.textContent = notes.join(' · ');
-    sec.appendChild(n);
-    if (pane.error) {
-      const e = document.createElement('div');
-      e.className = 'gsg-err';
-      e.textContent = pane.error;
-      sec.appendChild(e);
-    }
-    content.appendChild(sec);
-    content.scrollTop = keepScroll;
-    if (pane.listEl) pane.listEl.scrollTop = listScroll;
-    pane.ok.disabled = !!p.error || !p.changes.length;
+    pane.right.appendChild(list);
+    pane.listEl = list;
+    list.scrollTop = listScroll;
+
+    const n = p.error ? 0 : p.changes.length;
+    pane.ok.disabled = !n;
+    const narrow = window.matchMedia && window.matchMedia('(max-width: 700px)').matches;
+    pane.ok.textContent = !n ? 'Apply' : narrow ? `Apply (${n})` : `Apply to ${n}`;
   }
 
   function fitPane() {
     if (!pane) return;
     const reserve = pane.reserve = Math.max(pane.reserve || 0, bottomReserve());
-    pane.modal.style.top = `calc(50% - ${reserve / 2}px)`;
-    pane.modal.style.maxHeight = `calc(100% - ${reserve + 16}px)`;
+    pane.root.style.paddingBottom = `${reserve}px`;
+    pane.win.style.maxHeight = `calc(100vh - ${reserve + 16}px)`;
   }
-  function onPaneKey(e) { if (pane && e.key === 'Escape') { e.stopImmediatePropagation(); closePane(); } }
+  function onPaneKey(e) {
+    if (!pane || e.key !== 'Escape') return;
+    if (document.querySelector('.gsg-lvpick')) return; // the level list closes first
+    e.stopImmediatePropagation();
+    closePane();
+  }
 
   function openPane() {
     if (pane) return;
-    const root = document.createElement('div');
-    root.className = 'gcm-root';
+    const root = el('div', 'gsg-root');
     root.setAttribute('data-gsg-pane', '1');
-    const win = document.createElement('div');
-    win.className = cls('gcm-win', 'Window_window');
-    const modal = document.createElement('div');
-    modal.className = cls('gcm-modal gsg-modal', 'Window_modal');
-    const title = document.createElement('div');
-    title.className = 'gsg-title';
-    title.textContent = '🎯 Set Goals';
-    const content = document.createElement('div');
-    content.className = 'gsg-content';
-    const foot = document.createElement('div');
-    foot.className = cls('gsg-foot', 'Edit_buttonWrapper');
-    const cancel = colorButton('rgb(252, 68, 69)', '/images/general/cross.png', 'Cancel (Esc)', closePane);
-    const ok = colorButton('rgb(20, 167, 108)', '/images/general/confirm.png', 'Apply these goals', () => {
+    const win = el('div', 'gsg-win');
+    const head = el('div', 'gsg-head', '🎯 Set Goals');
+    head.appendChild(el('small', '', '· pick a target, check the preview, apply'));
+    const cols = el('div', 'gsg-cols');
+    const left = el('div', 'gsg-left');
+    const right = el('div', 'gsg-right');
+    cols.appendChild(left);
+    cols.appendChild(right);
+    const foot = el('div', 'gsg-foot');
+    const note = el('span', 's');
+    note.innerHTML = '<span class="long">Undo from ⚙ More or the message after applying</span>';
+    const cancel = el('button', 'gsg-btn no', 'Cancel');
+    cancel.type = 'button';
+    cancel.title = 'Close without changing anything (Esc)';
+    cancel.addEventListener('click', closePane);
+    const ok = el('button', 'gsg-btn yes', 'Apply');
+    ok.type = 'button';
+    ok.addEventListener('click', () => {
       if (!pane || ok.disabled) return;
       const err = apply(pane.state, pane.plan);
       if (err) { pane.error = err; renderPane(); return; }
       const n = pane.plan.changes.length;
       closePane();
-      toast(`Goals changed on ${n} entr${n === 1 ? 'y' : 'ies'}. Undo from ⚙ More → Undo goal change.`);
+      toast(`Goals changed on ${n} card${n === 1 ? '' : 's'}.`, false, { label: 'Undo', fn: undo });
     });
+    foot.appendChild(note);
     foot.appendChild(cancel);
     foot.appendChild(ok);
-    modal.appendChild(title);
-    modal.appendChild(content);
-    modal.appendChild(foot);
-    win.appendChild(modal);
+    win.appendChild(head);
+    win.appendChild(cols);
+    win.appendChild(foot);
     root.appendChild(win);
-    win.addEventListener('mousedown', (e) => { if (e.target === win) closePane(); });
+    root.addEventListener('mousedown', (e) => { if (e.target === root) closePane(); });
     document.body.appendChild(root);
     window.addEventListener('keydown', onPaneKey, true);
-    pane = { root, modal, content, ok, state: loadPaneState(), error: null };
+    pane = { root, win, left, right, ok, state: loadPaneState(), error: null };
     fitPane();
     window.addEventListener('resize', fitPane);
     pane.fitTimer = setInterval(fitPane, 500); // ad bars can appear or grow while open
