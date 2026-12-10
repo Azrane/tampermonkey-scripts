@@ -3923,9 +3923,11 @@
     const groups = result.groups.filter(g => (!matShortfallsOnly || !g.ok) &&
       (!tab.days || !matDayPairs.size || [...matDayPairs].some(d => (g.dayNums || []).includes(d))));
     if (!groups.length) {
-      return emptyNote(scroll, result.groups.length
-        ? `No ${tab.label.toLowerCase()} are short right now.`
-        : `None of your active entries need ${tab.label.toLowerCase()}.`);
+      return emptyNote(scroll, !result.groups.length
+        ? `None of your active entries need ${tab.label.toLowerCase()}.`
+        : tab.days && matDayPairs.size
+          ? `Nothing${matShortfallsOnly ? ' short' : ''} here is farmed on the chosen days.`
+          : `No ${tab.label.toLowerCase()} are short right now.`);
     }
     const grid = document.createElement('div');
     // Weapon materials and gems come in fours: keep each family on one row.
