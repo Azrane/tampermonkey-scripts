@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.14.0
+// @version      1.15.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.14.0';
+  const VERSION = '1.15.0';
 
   // ============================================================
   // 1. Settings
@@ -51,6 +51,8 @@
       { key: 'rowAddSection', label: '＋ Section button', def: true, parent: ['row', 'sections'] },
       { key: 'rowPauseAll', label: '⏸ Pause All / ▶ Resume All', def: true, parent: 'row' },
       { key: 'rowCollapse', label: '⊟ Collapse / ⊞ Expand', def: true, parent: ['row', 'sections'] },
+      { key: 'rowPriority', label: '⇅ Priority by section', def: true, parent: ['row', 'sections'],
+        info: 'A window with a box per section: drag cards between boxes to change their section and priority together, and drag sections to reorder them.' },
       { key: 'rowRoster', label: '▤ Roster button', def: true, parent: 'roster',
         info: 'On the second row, or on the site’s own row when the second row is off.' },
       { key: 'rowMaterials', label: '❖ Materials button', def: true, parent: 'materials',
@@ -518,7 +520,7 @@
       { key: 'sections', title: 'Sections', desc: 'Group your cards into named, coloured sections you can collapse and reorder.',
         rows: ['orderSync'] },
       { key: 'row', title: 'Second button row', desc: 'A row of quick buttons under the site’s own buttons.',
-        chips: { head: 'Buttons on the row', keys: ['rowAddSection', 'rowPauseAll', 'rowCollapse', 'goalsPane', 'rowRoster', 'rowMaterials'] },
+        chips: { head: 'Buttons on the row', keys: ['rowAddSection', 'rowPauseAll', 'rowCollapse', 'rowPriority', 'goalsPane', 'rowRoster', 'rowMaterials'] },
         note: 'When the row is off, the Roster and Materials buttons move to the site’s own row.' },
       { key: null, title: 'Inventory boxes & sidebar', desc: 'Small conveniences in the site’s inventory dialogs and sidebar.',
         rows: ['wheel', ['wheelHover'], 'panelCollapse', 'ar60'] }
@@ -543,7 +545,7 @@
   // Short chip labels; the full label stays in the tooltip.
   const CHIP_LABELS = {
     rowAddSection: '＋ Section', rowPauseAll: '⏸ Pause / ▶ Resume all', rowCollapse: '⊟ Collapse / ⊞ Expand',
-    goalsPane: '🎯 Set Goals', rowRoster: '▤ Roster', rowMaterials: '❖ Materials',
+    goalsPane: '🎯 Set Goals', rowRoster: '▤ Roster', rowMaterials: '❖ Materials', rowPriority: '⇅ Priority',
     matWeekly: 'Weekly bosses', matTalent: 'Talent books', matWeapon: 'Weapon materials', matEnemy: 'Enemy drops',
     matGems: 'Gems', matLocal: 'Local specialties', matResin: 'Resin Plan'
   };
@@ -7718,10 +7720,22 @@
       notifyBad('Cannot undo — restored list length mismatch. Nothing was changed.');
       return;
     }
-    if (!(await askConfirm({ title: 'Undo order sync?', body: `Put all ${n} planner entries back in the order from before the last sync.`, ok: 'Undo sync' }))) return;
+    const withSections = !!(saved.assignments && typeof saved.assignments === 'object');
+    if (!(await askConfirm({ title: withSections ? 'Undo priority change?' : 'Undo order sync?',
+      body: `Put all ${n} planner entries back in the order from before${withSections ? ', with their previous sections and section order' : ' the last sync'}.`,
+      ok: 'Undo' }))) return;
     if (!Array.isArray(hub.selection) || hub.selection.length !== n) { notifyBad('The planner changed while you were deciding. Nothing was changed.'); return; }
 
     hub.setSelection(restored);
+    if (withSections) {
+      state.assignments = saved.assignments;
+      if (Array.isArray(saved.sections)) {
+        const byId = new Map(state.sections.map(x => [x.id, x]));
+        const ordered = saved.sections.map(id => byId.get(id)).filter(Boolean);
+        state.sections = ordered.concat(state.sections.filter(x => !saved.sections.includes(x.id)));
+      }
+      saveState();
+    }
     localStorage.removeItem(ORDER_BACKUP_KEY);
     console.log(`[gc-sections] order sync undone for ${n} entries`);
     setTimeout(() => scheduleRender(true), 250);
@@ -7846,6 +7860,7 @@
       a.push({ key: 'collapse', label: '⊟ Collapse', glyph: '⊟', title: 'Collapse all sections', run: () => setAllCollapsed(true) });
       a.push({ key: 'expand',   label: '⊞ Expand',   glyph: '⊞', title: 'Expand all sections',   run: () => setAllCollapsed(false) });
     }
+    if (S.sections && S.rowPriority) a.push({ key: 'priority', label: '⇅ Priority', glyph: '⇅', title: 'Priority by section: drag cards between sections', run: openPriority });
     if (goalsAvailable()) {
       if (window.__gcGoals.showPane) a.push({ key: 'setgoals', label: '🎯 Set Goals', glyph: '🎯', title: 'Set goals on active characters/weapons', run: () => window.__gcGoals.open() });
     }
@@ -8645,7 +8660,375 @@
   }, { onChange: true });
 
   // Expose a tiny debug handle
+  // ============================================================
+  // Priority by section
+  // ============================================================
+  // One box per section (plus Unassigned), holding its cards in priority
+  // order. Dragging a card into another box changes its section and its
+  // place in the site's order at once; dragging a box's grip reorders the
+  // sections. Saving writes the site's order (what Manage Priority
+  // controls) and the section assignments together; "Undo" reverts both.
+  let prio = null;
+  const pel = (tag, cl, text) => { const e = document.createElement(tag); if (cl) e.className = cl; if (text != null) e.textContent = text; return e; };
+
+  async function openPriority() {
+    if (prio) return;
+    if (!findSelectionHub()) { notifyBad('Could not reach the planner’s data. The site may have changed.'); return; }
+    // Every card must be on the page to be placed, so show inactive ones.
+    let restoreMode = null;
+    if (getInactivePanelMode() === 'Hide') {
+      if (!setInactivePanelMode('End')) {
+        notifyBad('Could not show inactive cards. Set "Inactive Panel Options" to Priority or End and try again.');
+        return;
+      }
+      restoreMode = 'Hide';
+      await new Promise(r => setTimeout(r, 350));
+    }
+    const restore = () => { if (restoreMode) setInactivePanelMode(restoreMode); };
+    const hub = findSelectionHub();
+    const n = hub ? hub.selection.length : 0;
+    const items = identifyItems();
+    if (!hub || items.length !== n) {
+      restore();
+      notifyBad(`The planner holds ${n} entries but ${items.length} are on the page, so they can’t all be placed safely. Nothing was opened.`);
+      return;
+    }
+    const entries = [];
+    for (const it of items) {
+      const idx = cardSelectionIndex(it.wrapper);
+      if (idx === null) { restore(); notifyBad('Could not read a card’s place in the planner. Nothing was opened.'); return; }
+      const sid = state.assignments[it.key];
+      entries.push({ idx, key: it.key, name: it.name, type: it.type, pic: itemPicture(it.wrapper),
+        paused: isItemPaused(it.wrapper), sec: sid && getSectionById(sid) ? sid : null });
+    }
+    if (!isPermutation(entries.map(e => e.idx), n)) { restore(); notifyBad('Card positions failed a safety check. Nothing was opened.'); return; }
+    entries.sort((a, b) => a.idx - b.idx);
+    for (const e of entries) e.orig = e.sec;
+    const groups = state.sections.map(x => ({ id: x.id, name: x.name, color: x.color, collapsed: false, items: entries.filter(e => e.sec === x.id) }));
+    const unassigned = { id: null, name: 'Unassigned', color: '#8a8f9e', collapsed: false, items: entries.filter(e => !e.sec) };
+    const startOrder = [...groups, unassigned].flatMap(g => g.items).map(e => e.idx).join(',');
+    const mixed = startOrder !== entries.map(e => e.idx).join(',');
+
+    const root = pel('div', 'gcp-root');
+    const win = pel('div', 'gcp-win');
+    const head = pel('div', 'gcp-head', '⇅ Priority');
+    head.appendChild(pel('small', '', '· drag cards between sections, drag ⠿ to move a section'));
+    const note = pel('div', 'gcp-note', mixed ? 'Your planner’s order currently mixes sections. Saving puts it in the order shown here.' : '');
+    if (!mixed) note.style.display = 'none';
+    const body = pel('div', 'gcp-body');
+    const foot = pel('div', 'gcp-foot');
+    const sum = pel('span', 's');
+    const cancel = pel('button', 'gcp-btn no', 'Cancel'); cancel.type = 'button';
+    const save = pel('button', 'gcp-btn yes', 'Save'); save.type = 'button';
+    foot.appendChild(sum); foot.appendChild(cancel); foot.appendChild(save);
+    win.appendChild(head); win.appendChild(note); win.appendChild(body); win.appendChild(foot);
+    root.appendChild(win);
+    document.body.appendChild(root);
+    prio = { n, groups, unassigned, startOrder, mixed, startSections: state.sections.map(x => x.id).join(','), root, body, sum, save, restore };
+    cancel.addEventListener('click', () => closePriority(false));
+    save.addEventListener('click', savePriority);
+    root.addEventListener('mousedown', (e) => { if (e.target === root) closePriority(false); });
+    document.addEventListener('keydown', prioKey, true);
+    root.style.paddingBottom = `${bottomReserve()}px`;
+    renderPriority();
+  }
+  function prioKey(e) { if (prio && e.key === 'Escape') { e.stopImmediatePropagation(); closePriority(false); } }
+  const prioBoxes = () => [...prio.groups, prio.unassigned];
+  function prioDirty() {
+    const order = prioBoxes().flatMap(g => g.items).map(e => e.idx).join(',');
+    const moved = prioBoxes().reduce((n, g) => n + g.items.filter(e => (e.orig || null) !== g.id).length, 0);
+    const secOrder = prio.groups.map(g => g.id).join(',') !== prio.startSections;
+    return { order: order !== prio.startOrder, moved, secOrder, any: order !== prio.startOrder || moved > 0 || secOrder };
+  }
+  async function closePriority(saved) {
+    if (!prio) return;
+    if (!saved && prioDirty().any &&
+        !(await askConfirm({ title: 'Discard your changes?', body: 'Nothing has been saved yet.', ok: 'Discard', danger: true }))) return;
+    document.removeEventListener('keydown', prioKey, true);
+    prio.root.remove();
+    prio.restore();
+    prio = null;
+  }
+
+  function renderPriority() {
+    const { body } = prio;
+    const sc = body.scrollTop;
+    body.innerHTML = '';
+    let num = 0;
+    prioBoxes().forEach((g, gi) => {
+      const box = pel('div', 'gcp-box' + (g.collapsed ? ' col' : '') + (g.id ? '' : ' un'));
+      box.style.setProperty('--c', g.color);
+      box.dataset.g = String(gi);
+      const h = pel('div', 'gcp-bhead');
+      if (g.id) {
+        const grip = pel('span', 'gcp-grip sec', '⠿');
+        grip.title = 'Drag to move this section';
+        grip.addEventListener('pointerdown', (e) => startDrag(e, { section: gi }));
+        h.appendChild(grip);
+      }
+      const tog = pel('button', 'gcp-tog'); tog.type = 'button'; tog.title = g.collapsed ? 'Expand' : 'Collapse';
+      tog.addEventListener('click', () => { g.collapsed = !g.collapsed; renderPriority(); });
+      h.appendChild(tog);
+      const dot = pel('i', 'gcp-dot'); h.appendChild(dot);
+      h.appendChild(pel('span', 'gcp-bname', g.name));
+      h.appendChild(pel('span', 'gcp-bcount', `${g.items.length}`));
+      box.appendChild(h);
+      const list = pel('div', 'gcp-items');
+      if (g.collapsed) num += g.items.length;
+      else {
+        for (const e of g.items) {
+          num++;
+          const row = pel('div', 'gcp-row' + (e.paused ? ' paused' : ''));
+          row.dataset.idx = String(e.idx);
+          const grip = pel('span', 'gcp-grip', '⠿');
+          row.appendChild(grip);
+          row.appendChild(pel('span', 'gcp-num', String(num)));
+          const pic = pel('span', 'gcp-pic');
+          if (e.pic) pic.style.backgroundImage = e.pic;
+          row.appendChild(pic);
+          const nm = pel('span', 'gcp-nm', e.name);
+          if (e.paused) nm.appendChild(pel('em', 'pz', 'paused'));
+          if ((e.orig || null) !== g.id) nm.appendChild(pel('em', 'mv', 'moved'));
+          row.appendChild(nm);
+          row.appendChild(pel('span', 'gcp-kind', e.type === 'weapon' ? 'Weapon' : e.type === 'char' ? 'Character' : ''));
+          row.addEventListener('pointerdown', (ev) => startDrag(ev, { entry: e, from: gi }));
+          list.appendChild(row);
+        }
+        if (!g.items.length) list.appendChild(pel('div', 'gcp-empty', 'Drop cards here'));
+      }
+      box.appendChild(list);
+      body.appendChild(box);
+    });
+    body.scrollTop = sc;
+    const d = prioDirty();
+    const bits = [];
+    if (d.moved) bits.push(`${d.moved} card${d.moved === 1 ? '' : 's'} change section`);
+    if (d.order) bits.push('order changes');
+    if (d.secOrder) bits.push('sections reordered');
+    if (!bits.length && prio.mixed) bits.push('saving groups the order by section');
+    prio.sum.textContent = bits.length ? bits.join(' · ') : 'No changes yet';
+    prio.save.disabled = !d.any && !prio.mixed;
+  }
+
+  // Drag with pointer events (mouse anywhere on a row; touch on the ⠿ grip so
+  // the list still scrolls). A floating copy follows the pointer and a line
+  // shows where it will land.
+  function startDrag(e, what) {
+    if (!prio || e.button !== 0) return;
+    if (e.pointerType !== 'mouse' && !e.target.closest('.gcp-grip')) return;
+    const src = e.currentTarget.closest(what.section !== undefined ? '.gcp-box' : '.gcp-row');
+    const body = prio.body;
+    const sx = e.clientX, sy = e.clientY;
+    let dragging = false, ghost = null, line = null, target = null, raf = 0, lastY = sy;
+    e.preventDefault();
+    const begin = () => {
+      dragging = true;
+      const r = src.getBoundingClientRect();
+      ghost = (what.section !== undefined ? src.querySelector('.gcp-bhead') : src).cloneNode(true);
+      ghost.classList.add('gcp-ghost');
+      ghost.style.width = `${r.width}px`;
+      ghost.style.setProperty('--c', getComputedStyle(src.closest('.gcp-box')).getPropertyValue('--c'));
+      document.body.appendChild(ghost);
+      src.classList.add('gcp-src');
+      if (what.section !== undefined) body.classList.add('gcp-secdrag');   // boxes shrink to their headers
+      line = pel('div', 'gcp-line');
+      document.body.appendChild(line);
+    };
+    const place = (x, y) => {
+      ghost.style.left = `${x + 8}px`;
+      ghost.style.top = `${y - 14}px`;
+      target = null;
+      line.style.display = 'none';
+      const show = (rect, atTop) => {
+        line.style.display = 'block';
+        line.style.left = `${rect.left}px`;
+        line.style.width = `${rect.width}px`;
+        line.style.top = `${(atTop ? rect.top : rect.bottom) - 2}px`;
+      };
+      if (what.section !== undefined) {
+        // Between section boxes (Unassigned stays last).
+        const boxes = [...body.querySelectorAll('.gcp-box:not(.un)')];
+        let at = boxes.length;
+        for (let i = 0; i < boxes.length; i++) {
+          const r = boxes[i].getBoundingClientRect();
+          if (y < r.top + r.height / 2) { at = i; break; }
+        }
+        target = { at };
+        const ref = boxes[Math.min(at, boxes.length - 1)];
+        if (ref) show(ref.getBoundingClientRect(), at < boxes.length);
+        return;
+      }
+      const hit = document.elementFromPoint(x, y);
+      const row = hit && hit.closest('.gcp-row');
+      const box = hit && hit.closest('.gcp-box');
+      if (row && row !== src && body.contains(row)) {
+        const r = row.getBoundingClientRect();
+        const gi = +row.closest('.gcp-box').dataset.g;
+        const g = prioBoxes()[gi];
+        let pos = g.items.findIndex(it => String(it.idx) === row.dataset.idx);
+        const after = y > r.top + r.height / 2;
+        if (after) pos++;
+        target = { g: gi, pos };
+        show(r, !after);
+      } else if (box && body.contains(box)) {
+        const gi = +box.dataset.g;
+        target = { g: gi, pos: prioBoxes()[gi].items.length };
+        const rows = box.querySelectorAll('.gcp-row');
+        const ref = rows.length ? rows[rows.length - 1] : box.querySelector('.gcp-bhead');
+        show(ref.getBoundingClientRect(), false);
+      }
+    };
+    const scroll = () => {
+      raf = 0;
+      if (!dragging) return;
+      const r = body.getBoundingClientRect();
+      const edge = 48;
+      let dy = 0;
+      if (lastY < r.top + edge) dy = -Math.ceil((r.top + edge - lastY) / 4);
+      else if (lastY > r.bottom - edge) dy = Math.ceil((lastY - (r.bottom - edge)) / 4);
+      if (dy) { body.scrollTop += dy; raf = requestAnimationFrame(scroll); }
+    };
+    const move = (ev) => {
+      if (!dragging) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+        begin();
+      }
+      ev.preventDefault();
+      lastY = ev.clientY;
+      place(ev.clientX, ev.clientY);
+      if (!raf) raf = requestAnimationFrame(scroll);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (raf) cancelAnimationFrame(raf);
+      if (!dragging) return;
+      ghost.remove(); line.remove();
+      body.classList.remove('gcp-secdrag');
+      if (!prio || !target) { if (prio) renderPriority(); return; }
+      if (what.section !== undefined) {
+        const [g] = prio.groups.splice(what.section, 1);
+        const at = target.at > what.section ? target.at - 1 : target.at;
+        prio.groups.splice(at, 0, g);
+      } else {
+        const from = prioBoxes()[what.from];
+        const i = from.items.indexOf(what.entry);
+        from.items.splice(i, 1);
+        let pos = target.pos;
+        if (target.g === what.from && i < pos) pos--;
+        prioBoxes()[target.g].items.splice(pos, 0, what.entry);
+      }
+      renderPriority();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  async function savePriority() {
+    if (!prio) return;
+    const hub = findSelectionHub();
+    const n = prio.n;
+    if (!hub || !Array.isArray(hub.selection) || hub.selection.length !== n) {
+      notifyBad('The planner changed while this was open. Nothing was saved; close and open Priority again.');
+      return;
+    }
+    const flat = prioBoxes().flatMap(g => g.items.map(e => ({ idx: e.idx, sec: g.id })));
+    const order = flat.map(x => x.idx);
+    if (!isPermutation(order, n)) { notifyBad('Aborted: the new order failed its safety check. Nothing was saved.'); return; }
+    const next = order.map(i => hub.selection[i]);
+    if (next.some(x => x === undefined)) { notifyBad('Aborted: the new order didn’t match the planner. Nothing was saved.'); return; }
+    try {
+      localStorage.setItem(ORDER_BACKUP_KEY, JSON.stringify({
+        at: new Date().toISOString(), profile: currentProfileKey, order,
+        assignments: JSON.parse(JSON.stringify(state.assignments)), sections: state.sections.map(x => x.id)
+      }));
+    } catch (e) { console.warn('[gc-sections] could not save undo data', e); }
+    // Section order first, then the site's order.
+    const byId = new Map(state.sections.map(x => [x.id, x]));
+    state.sections = prio.groups.map(g => byId.get(g.id)).filter(Boolean)
+      .concat(state.sections.filter(x => !prio.groups.some(g => g.id === x.id)));
+    const newSec = flat.map(x => x.sec);               // section by new position
+    hub.setSelection(next);
+    await new Promise(r => setTimeout(r, 450));
+    // Re-read the cards in their new places and assign sections by position.
+    const hub2 = findSelectionHub();
+    const items = identifyItems();
+    if (hub2 && items.length === n) {
+      const assignments = {};
+      for (const it of items) {
+        const idx = cardSelectionIndex(it.wrapper);
+        if (idx !== null && newSec[idx]) assignments[it.key] = newSec[idx];
+      }
+      state.assignments = assignments;
+    } else {
+      notifyBad('The order was saved, but the cards couldn’t be re-read to update their sections. Check them, or use Undo.');
+    }
+    saveState();
+    closePriority(true);
+    scheduleRender(true);
+    notify('Priority and sections saved.', false, { label: 'Undo', fn: undoOrderSync });
+  }
+
+  const prioCss = `
+    .gcp-root { position: fixed; inset: 0; z-index: 10000; background: rgba(10,10,20,0.8); display: flex; align-items: center; justify-content: center;
+      font-family: Montserrat, sans-serif; color: #ece5d8; box-sizing: border-box; }
+    .gcp-win { width: min(560px, calc(100vw - 16px)); max-height: calc(100% - 16px); display: flex; flex-direction: column; background: #1e2231;
+      border-radius: 8px; border: 1px solid rgba(255,255,255,0.08); box-shadow: 0 0 10px rgba(0,0,0,0.9); overflow: hidden; }
+    .gcp-head { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px; flex: none; font: 800 17px Montserrat, sans-serif; text-shadow: 0 1px 2px #000;
+      background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
+    .gcp-head small { font: 600 12px Montserrat, sans-serif; opacity: 0.85; }
+    .gcp-note { padding: 7px 14px; font: 600 12px Montserrat, sans-serif; color: #ffb86b; background: rgba(255,184,107,0.1); flex: none; }
+    .gcp-body { overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+    .gcp-box { border: 1.5px solid var(--c); border-radius: 7px; background: color-mix(in srgb, var(--c) 8%, rgb(30,34,49)); }
+    .gcp-box.un { border-color: rgba(138,143,158,0.6); }
+    .gcp-bhead { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px 6px 0 0;
+      background: color-mix(in srgb, var(--c) 16%, rgb(30,34,49)); font: 700 14px Montserrat, sans-serif; }
+    .gcp-box.col .gcp-bhead, .gcp-secdrag .gcp-bhead { border-radius: 6px; }
+    .gcp-tog { width: 16px; height: 16px; border: none; padding: 0; cursor: pointer; background: url('/images/general/wup.png') center / contain no-repeat; flex: none; }
+    .gcp-box.col .gcp-tog { transform: rotate(180deg); }
+    .gcp-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+    .gcp-bname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .gcp-bcount { font: 600 11px Montserrat, sans-serif; color: rgba(236,229,216,0.65); background: rgba(0,0,0,0.22); border-radius: 9px; padding: 1px 8px; }
+    .gcp-items { padding: 4px 6px 6px; display: flex; flex-direction: column; gap: 3px; }
+    .gcp-box.col .gcp-items, .gcp-secdrag .gcp-items { display: none; }
+    .gcp-row { display: grid; grid-template-columns: 14px 24px 30px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 8px 4px 4px;
+      border-radius: 5px; background: rgba(0,0,0,0.25); cursor: grab; user-select: none; }
+    .gcp-row:hover { background: rgba(255,255,255,0.06); }
+    .gcp-row.paused { opacity: 0.55; }
+    .gcp-grip { color: rgba(236,229,216,0.35); font-size: 14px; text-align: center; touch-action: none; cursor: grab; }
+    .gcp-grip.sec { font-size: 16px; padding: 0 2px; }
+    .gcp-num { font: 700 12px Montserrat, sans-serif; color: rgba(236,229,216,0.55); text-align: right; }
+    .gcp-pic { width: 30px; height: 30px; border-radius: 5px; background: rgba(255,255,255,0.06) center / cover no-repeat; }
+    .gcp-nm { font: 700 13px Montserrat, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gcp-nm em { font: 700 9px/15px Montserrat, sans-serif; font-style: normal; margin-left: 6px; padding: 0 6px; border-radius: 8px; vertical-align: middle; }
+    .gcp-nm em.pz { background: rgba(255,184,107,0.2); color: #ffb86b; }
+    .gcp-nm em.mv { background: rgba(56,166,194,0.25); color: #8fd6e8; }
+    .gcp-kind { font: 600 10px Montserrat, sans-serif; color: rgba(236,229,216,0.45); }
+    .gcp-empty { padding: 10px; text-align: center; font: 600 12px Montserrat, sans-serif; color: rgba(236,229,216,0.45);
+      border: 1.5px dashed rgba(236,229,216,0.2); border-radius: 5px; }
+    .gcp-src { opacity: 0.3; }
+    .gcp-ghost { position: fixed; z-index: 10070; pointer-events: none; box-shadow: 0 4px 16px rgba(0,0,0,0.7); opacity: 0.95; border-radius: 6px;
+      background: #2b3047; font-family: Montserrat, sans-serif; color: #ece5d8; }
+    .gcp-line { position: fixed; z-index: 10071; height: 4px; border-radius: 2px; background: #ffd780; pointer-events: none; display: none;
+      box-shadow: 0 0 6px rgba(255,215,128,0.8); }
+    .gcp-foot { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-top: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.2); flex: none; }
+    .gcp-foot .s { font: 600 12px Montserrat, sans-serif; color: rgba(236,229,216,0.65); min-width: 0; }
+    .gcp-btn { font: 700 13px Montserrat, sans-serif; padding: 7px 16px; border-radius: 16px; border: none; cursor: pointer; white-space: nowrap; }
+    .gcp-btn.no { margin-left: auto; background: rgba(219,207,184,0.18); color: #ece5d8; }
+    .gcp-btn.yes { background: rgb(20,167,108); color: #fff; }
+    .gcp-btn.yes:disabled { opacity: 0.35; cursor: default; }
+    @media (max-width: 600px) { .gcp-head small { display: none; } .gcp-kind { display: none; } }
+  `;
+  {
+    const st = document.createElement('style');
+    st.textContent = prioCss;
+    document.head.appendChild(st);
+  }
+
   window.__gcSections = tag({
+    openPriority,
     state: () => state,
     // { selectionIndex: sectionId } for every card on the page in a section.
     membership: () => {
