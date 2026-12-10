@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.13.0
+// @version      1.13.1
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.13.0';
+  const VERSION = '1.13.1';
 
   // ============================================================
   // 1. Settings
@@ -94,8 +94,6 @@
         info: 'A 7-day resin plan with a resin counter. Runs follow your priority order and the planner’s World Level, Domain Level and Daily Resin options.' },
       { key: 'matResinArtifacts', label: 'Artifact domains in the Resin Plan', def: false, parent: ['materials', 'matResin'],
         info: 'Unfinished Artifact Goals share whatever resin is left over each day.' },
-      { key: 'matToday', label: 'Today tag on domain materials', def: true, parent: 'materials',
-        info: 'Marks talent books and weapon materials whose domain is open today, using the server picked in the site’s Today box.' },
       { key: 'matTips', label: 'Material tooltips', def: true, parent: 'materials', migrate: 'rosterWeeklyTips',
         info: 'Hovering a tile shows the site’s own material tooltip.' }
     ]},
@@ -561,7 +559,7 @@
       { key: 'materials', title: 'Materials window', desc: 'Every material family your active entries need, plus the 7-day Resin Plan.',
         rows: ['materialsHotkey'],
         chips: { head: 'Tabs', keys: ['matWeekly', 'matTalent', 'matWeapon', 'matEnemy', 'matGems', 'matLocal', 'matResin'] },
-        rowsAfter: ['matToday', 'matTips', 'matResinArtifacts'] }
+        rowsAfter: ['matTips', 'matResinArtifacts'] }
     ]},
     { id: 'goals', icon: '🎯', title: 'Goals & artifacts', features: [
       { key: 'goalsPane', title: 'Set Goals', desc: 'Set goals on active characters/weapons or one section: a custom target, the next step, or max. Nothing is set below where it is now.' },
@@ -2543,7 +2541,6 @@
       display: block; white-space: normal; text-shadow: none; margin-top: 1px;
       font: 600 11px Montserrat, sans-serif; color: rgba(236,229,216,0.6);
     }
-    .gcr-wpill.today { background: rgba(255,215,128,0.22); color: #ffd780; }
     .gcr-wsection {
       grid-column: 1 / -1; margin: 4px 2px -4px;
       font: 800 12px Montserrat, sans-serif; letter-spacing: 1px; text-transform: uppercase;
@@ -3764,7 +3761,6 @@
       const m = db[id];
       if (m && !isUnknownMat(id) && tab.match(m) && alloc.mats[id].need > 0) keys.add(keyOf(m));
     }
-    const today = serverWeekday();
     const groups = [];
     for (const k of keys) {
       const ids = Object.keys(db).filter(id => {
@@ -3808,7 +3804,6 @@
         if (tab.days && Array.isArray(m0.days)) {
           g.days = m0.days.filter(d => d !== 0).map(d => DAY_NAMES[d]).join(' / ');
           g.dayNums = m0.days.slice();
-          g.today = S.matToday && m0.days.includes(today);
           g.where = names[(m0.source || [])[0]] || '';
         }
         if (tab.key === 'enemy') g.section = String(m0.family).startsWith('106') ? 'Common' : 'Elite';
@@ -3939,7 +3934,6 @@
         lastSection = g.section;
       }
       let pills = '';
-      if (g.today) pills += '<span class="gcr-wpill today">Today</span>';
       pills += g.ok ? '<span class="gcr-wpill ok">✓ covered</span>'
                     : `<span class="gcr-wpill short">${tab.tiered ? 'short' : `${g.rows.length - g.covered} short`}</span>`;
       const sub = g.days ? `<span class="gcr-wsub">${escapeHtml(g.where)}${g.where ? ' · ' : ''}${g.days}</span>` : '';
