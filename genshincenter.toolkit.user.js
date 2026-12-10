@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.13.2
+// @version      1.13.3
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.13.2';
+  const VERSION = '1.13.3';
 
   // ============================================================
   // 1. Settings
@@ -919,6 +919,23 @@
 
   // Everything we need about one selection entry, or null if it can't be read
   // (then it's left alone).
+  // The Traveler (character 22) keeps talents per element: talents is 7
+  // triples (Anemo, Geo, Electro, Dendro, Hydro, Pyro, Cryo) and the card
+  // shows the one picked with its element button, saved by the site as
+  // localStorage "travelerElement". Goals work on that element only.
+  const TRAVELER_ELEMENTS = ['Anemo', 'Geo', 'Electro', 'Dendro', 'Hydro', 'Pyro', 'Cryo'];
+  function travelerIndex(n) {
+    let i = 0;
+    try { i = parseInt(localStorage.getItem('travelerElement') || '0', 10) || 0; } catch (e) { /* ignore */ }
+    return Math.max(0, Math.min((n || TRAVELER_ELEMENTS.length) - 1, i));
+  }
+  const isNested = (t) => Array.isArray(t) && Array.isArray(t[0]);
+  // The three talents goals work on (the shown element's, for the Traveler).
+  function talentsView(t) {
+    if (!Array.isArray(t)) return undefined;
+    return isNested(t) ? (t[travelerIndex(t.length)] || [0, 0, 0]) : t;
+  }
+
   function describe(hub, entry, ns) {
     if (!entry || typeof entry !== 'object' || !entry.data) return null;
     const isWeapon = entry.type === 1;
@@ -940,6 +957,11 @@
     // 1★/2★ weapons stop at 70 (ascension 4). None are on the site today, but
     // an impossible goal would make the planner ask for materials that don't exist.
     const maxAsc = isWeapon && typeof stars === 'number' && stars <= 2 ? 4 : 6;
+    if (!isWeapon && isNested(cur.talents)) {
+      const el = TRAVELER_ELEMENTS[travelerIndex(cur.talents.length)];
+      if (el) name = `${name} (${el})`;
+      cur = Object.assign({}, cur, { talents: talentsView(cur.talents) });
+    }
     return { entry, isWeapon, cur, name, stars, maxAsc, paused: !!entry.data.paused };
   }
 
@@ -1004,13 +1026,16 @@
   function fmtLevel(level0, asc) { return `${level0 + 1}${starred(level0, asc) ? '★' : ''}`; }
   function fmtGoal(data, isWeapon) {
     let s = fmtLevel(data.level, data.ascension);
-    if (!isWeapon && Array.isArray(data.talents)) s += ` · ${data.talents.map(t => t + 1).join('/')}`;
+    const t = talentsView(data.talents);
+    if (!isWeapon && Array.isArray(t)) s += ` · ${t.map(x => x + 1).join('/')}`;
     return s;
   }
   function sameGoal(data, g) {
     if (data.level !== g.level || data.ascension !== g.ascension) return false;
     if (!g.talents) return true;
-    return Array.isArray(data.talents) && g.talents.every((t, i) => data.talents[i] === t);
+    const cur = talentsView(data.talents);
+    const want = talentsView(g.talents);
+    return Array.isArray(cur) && want.every((t, i) => cur[i] === t);
   }
 
   // Identity of an entry that survives reordering (for Undo).
@@ -1061,7 +1086,7 @@
       if (sameGoal(entry.data, g)) { unchanged++; return; }
       changes.push({ index: i, id, name: d.name, isWeapon: d.isWeapon, before: {
         level: entry.data.level, ascension: entry.data.ascension,
-        talents: Array.isArray(entry.data.talents) ? entry.data.talents.slice() : undefined
+        talents: Array.isArray(entry.data.talents) ? deepCopy(entry.data.talents) : undefined
       }, after: g, atCurrent: pairGE({ level: d.cur.level, ascension: d.cur.ascension }, g) &&
                               (!g.talents || g.talents.every((t, k) => t <= ((d.cur.talents || [])[k] || 0))) });
     });
@@ -1081,7 +1106,11 @@
       if (!t || !t.data) return 'entry missing';
       t.data.level = e.goal.level;
       t.data.ascension = e.goal.ascension;
-      if (e.goal.talents) t.data.talents = e.goal.talents.slice();
+      if (e.goal.talents) {
+        if (isNested(e.goal.talents)) t.data.talents = deepCopy(e.goal.talents);      // undo: all elements
+        else if (isNested(t.data.talents)) t.data.talents[travelerIndex(t.data.talents.length)] = e.goal.talents.slice();
+        else t.data.talents = e.goal.talents.slice();
+      }
     }
     // Integrity check: strip the goal fields and the rest must be identical.
     const strip = (arr) => JSON.stringify(arr.map(en => {
