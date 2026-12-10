@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.15.0
+// @version      1.15.1
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.15.0';
+  const VERSION = '1.15.1';
 
   // ============================================================
   // 1. Settings
@@ -406,7 +406,9 @@
     .gct-ask-btns .no { background: rgba(219,207,184,0.18); color: #ece5d8; }
     .gct-ask-btns .yes { background: rgb(20,167,108); color: #fff; }
     .gct-ask-btns .yes.danger { background: rgb(252,68,69); }
-    .gcm-root { position: fixed; inset: 0; z-index: 10000; font-family: Montserrat, Helvetica, Arial, sans-serif; color: #ccc; }
+    .gcm-mlink { display: block; margin: 4px auto 10px; font: 700 14px Montserrat, sans-serif; padding: 7px 18px; border-radius: 18px;
+      border: 1px solid rgba(56,166,194,0.6); background: rgba(56,166,194,0.18); color: #ece5d8; cursor: pointer; }
+    .gcm-root { position: fixed; inset: 0; z-index: 10005; font-family: Montserrat, Helvetica, Arial, sans-serif; color: #ccc; }
     .gcm-root * { box-sizing: border-box; }
     .gcm-root h3, .gcm-root h4, .gcm-root p { margin: 0; }
     .gcm-win { display: flex; position: fixed; inset: 0; justify-content: center; background-color: rgba(10,10,20,0.96); }
@@ -789,6 +791,18 @@
 
   // "Script Options" link right under the site's "More Options" link.
   function ensureOptionsLink() {
+    // Phones: the site's planner options open as a full-screen "Options"
+    // window instead of the sidebar panel, so add a button under its title.
+    for (const t of document.querySelectorAll('[class*="PlannerOptions_windowTitle"]')) {
+      if (t.parentElement && t.parentElement.querySelector('[data-gcm-mlink]')) continue;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('data-gcm-mlink', '1');
+      b.className = 'gcm-mlink';
+      b.textContent = '⚙ Script Options';
+      b.addEventListener('click', (e) => { e.stopPropagation(); openPanel(); });
+      t.insertAdjacentElement('afterend', b);
+    }
     for (const h of document.querySelectorAll('h4')) {
       if (h.hasAttribute('data-gcm-link')) continue;
       const parent = h.parentElement;
@@ -7140,6 +7154,7 @@
     const wrappers = Array.from(list.querySelectorAll('[class*="ItemPanel_itemWrapper"]'));
     const counts = {};
     const results = [];
+    let migrated = false;
     for (const w of wrappers) {
       const nameEl = w.querySelector('[class*="ItemPanel_itemName"] p');
       if (!nameEl) continue;
@@ -7153,11 +7168,36 @@
       }
       const baseKey = `${type}:${name}`;
       counts[baseKey] = (counts[baseKey] || 0) + 1;
-      const key = counts[baseKey] === 1 ? baseKey : `${baseKey}#${counts[baseKey]}`;
+      const legacy = counts[baseKey] === 1 ? baseKey : `${baseKey}#${counts[baseKey]}`;
+      // Cards are keyed by their planner entry id (the site's own React key),
+      // so two copies of the same weapon stay told apart whatever the order.
+      // Custom characters have no id (the site keys them by position), so
+      // they keep the name-based key.
+      const id = entryIdOf(w);
+      let key = legacy;
+      if (id !== null) {
+        key = `e:${id}`;
+        if (state.assignments[key] === undefined && state.assignments[legacy] !== undefined) {
+          state.assignments[key] = state.assignments[legacy];   // one-time move from the old name key
+          delete state.assignments[legacy];
+          migrated = true;
+        }
+      }
       w.setAttribute(ITEM_KEY_ATTR, key);
       results.push({ wrapper: w, slot: w.parentElement, key, name, type });
     }
+    if (migrated) saveState();
     return results;
+  }
+  // The planner entry id the site keys this card with, or null (custom).
+  function entryIdOf(wrapper) {
+    let f = getFiber(wrapper);
+    for (let d = 0; f && d < 6; d++, f = f.return) {
+      if (f.key == null) continue;
+      const k = String(f.key);
+      return /^\d+$/.test(k) ? k : null;
+    }
+    return null;
   }
 
   // ---------- Section header element ----------
@@ -7794,6 +7834,8 @@
       addItem('⇩ Import sections', importState);
       any = true;
     }
+    addSep();
+    addItem('⚙ Script Options', () => window.__gcToolkit && window.__gcToolkit.openOptions());
     addSep();
 
     if (S.sections) {
