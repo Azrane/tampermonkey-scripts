@@ -8724,7 +8724,7 @@
     win.appendChild(head); win.appendChild(note); win.appendChild(body); win.appendChild(foot);
     root.appendChild(win);
     document.body.appendChild(root);
-    prio = { n, groups, unassigned, startOrder, startSections: state.sections.map(x => x.id).join(','), root, body, sum, save, restore };
+    prio = { n, groups, unassigned, startOrder, mixed, startSections: state.sections.map(x => x.id).join(','), root, body, sum, save, restore };
     cancel.addEventListener('click', () => closePriority(false));
     save.addEventListener('click', savePriority);
     root.addEventListener('mousedown', (e) => { if (e.target === root) closePriority(false); });
@@ -8805,8 +8805,9 @@
     if (d.moved) bits.push(`${d.moved} card${d.moved === 1 ? '' : 's'} change section`);
     if (d.order) bits.push('order changes');
     if (d.secOrder) bits.push('sections reordered');
+    if (!bits.length && prio.mixed) bits.push('saving groups the order by section');
     prio.sum.textContent = bits.length ? bits.join(' · ') : 'No changes yet';
-    prio.save.disabled = !d.any;
+    prio.save.disabled = !d.any && !prio.mixed;
   }
 
   // Drag with pointer events (mouse anywhere on a row; touch on the ⠿ grip so
