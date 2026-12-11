@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.15.1
+// @version      1.16.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.15.1';
+  const VERSION = '1.16.0';
 
   // ============================================================
   // 1. Settings
@@ -395,6 +395,24 @@
       font: 600 13px/1.45 Montserrat, sans-serif; color: #ece5d8; }
     .gcm-health b { color: #ffb86b; }
     .gcm-health ul { margin: 6px 0 0 18px; padding: 0; }
+    .gcb-root { position: fixed; inset: 0; z-index: 10008; background: rgba(10,10,20,0.75); display: flex; align-items: center; justify-content: center;
+      font-family: Montserrat, sans-serif; color: #ece5d8; }
+    .gcb-win { width: min(460px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; background: #1e2231; border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 0 12px rgba(0,0,0,0.9); }
+    .gcb-head { display: flex; align-items: center; padding: 10px 14px; font: 800 16px Montserrat, sans-serif; text-shadow: 0 1px 2px #000;
+      background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
+    .gcb-x { margin-left: auto; background: none; border: none; color: #ece5d8; font-size: 16px; cursor: pointer; }
+    .gcb-body { padding: 10px 14px 14px; }
+    .gcb-p { margin: 0 0 6px; font: 600 12px/1.5 Montserrat, sans-serif; color: rgba(236,229,216,0.75); }
+    .gcb-body h4 { margin: 12px 0 6px; font: 700 11px Montserrat, sans-serif; color: #ffd780; letter-spacing: 0.5px; text-transform: uppercase; }
+    .gcb-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .gcb-row.end { justify-content: flex-end; margin-top: 8px; }
+    .gcb-btn { font: 700 13px Montserrat, sans-serif; padding: 7px 14px; border-radius: 16px; border: 1px solid rgba(56,166,194,0.5);
+      background: rgba(56,166,194,0.15); color: #ece5d8; cursor: pointer; }
+    .gcb-btn.go { background: rgb(20,167,108); border-color: rgb(20,167,108); color: #fff; }
+    .gcb-btn:disabled { opacity: 0.35; cursor: default; }
+    .gcb-ta { width: 100%; box-sizing: border-box; margin-top: 8px; min-height: 70px; resize: vertical; border-radius: 6px; border: none;
+      background: rgba(236,229,216,0.9); color: #1e1e28; font: 12px/1.4 monospace; padding: 6px 8px; }
     .gct-ask { position: fixed; inset: 0; z-index: 100001; background: rgba(10,10,20,0.75); display: flex; align-items: center; justify-content: center;
       font-family: Montserrat, sans-serif; }
     .gct-ask-win { width: min(440px, calc(100vw - 24px)); background: #1e2231; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1);
@@ -747,6 +765,7 @@
       <div class="gco-body"><nav class="gco-nav"></nav><div class="gco-pane"></div></div>
       <div class="gco-foot">
         <button type="button" class="gco-btn ghost gco-reset">Reset to defaults</button>
+        <button type="button" class="gco-btn ghost gco-backup">Backup &amp; restore</button>
         <span class="gco-note"></span>
         <button type="button" class="gco-btn ghost gco-cancel">Cancel</button>
         <button type="button" class="gco-btn save gco-save">Save &amp; reload</button>
@@ -763,6 +782,7 @@
     };
     win.querySelector('.gco-x').addEventListener('click', closePanel);
     win.querySelector('.gco-cancel').addEventListener('click', closePanel);
+    win.querySelector('.gco-backup').addEventListener('click', openBackup);
     win.querySelector('.gco-reset').addEventListener('click', () => {
       for (const o of ALL_OPTIONS) panel.draft[o.key] = o.def;
       renderPanel();
@@ -817,6 +837,192 @@
   }
   CLOCK.every(1000, ensureOptionsLink, { onChange: true });
   setTimeout(ensureOptionsLink, 300);
+
+  // ============================================================
+  // 3b. Backup & restore
+  // ============================================================
+  // One bundle of everything the Toolkit keeps in this browser (plus the
+  // Missing script's list), as a .json file or as text. The site's own
+  // planner isn't included: your account syncs that. Undo records aren't
+  // either. Restoring shows what's inside, asks first, keeps your current
+  // data for Undo, then reloads so every part reads the restored data.
+  const BACKUP_KEYS = [
+    ['gc-toolkit-settings-v1', 'Script Options settings'],
+    ['gc-section-organizer-v2', 'Sections'],
+    ['gc-artifacts-v2', 'Artifact builds'],
+    ['gc-resin-plan-v1', 'Resin Plan'],
+    ['gc-set-goals-v1', 'Set Goals choices'],
+    ['gc-missing-v1', 'Missing list (hidden items, filters)'],
+    ['gc-materials-tab', null],
+    ['gc-toolkit-options-page', null]
+  ];
+  const BACKUP_UNDO_KEY = 'gc-backup-undo-v1';
+  const BACKUP_FLAG = 'gc-backup-restored';
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { if (v === null || v === undefined) localStorage.removeItem(k); else localStorage.setItem(k, v); };
+
+  function makeBackup() {
+    const data = {};
+    for (const [k] of BACKUP_KEYS) { const v = lsGet(k); if (v !== null) data[k] = v; }
+    return JSON.stringify({ gcToolkitBackup: 1, toolkit: VERSION, exportedAt: new Date().toISOString(), data });
+  }
+  // What's in a backup, in words, for the confirmation.
+  function describeBackup(data) {
+    const lines = [];
+    for (const [k, label] of BACKUP_KEYS) {
+      if (!label || data[k] === undefined) continue;
+      let extra = '';
+      try {
+        const v = JSON.parse(data[k]);
+        if (k === 'gc-section-organizer-v2' && v && v.profiles) {
+          const ps = Object.values(v.profiles);
+          const n = ps.reduce((t, p) => t + ((p && p.sections) || []).length, 0);
+          extra = `: ${n} section${n === 1 ? '' : 's'}${ps.length > 1 ? ` in ${ps.length} profiles` : ''}`;
+        } else if (k === 'gc-artifacts-v2' && v && v.profiles) {
+          const n = Object.values(v.profiles).reduce((t, p) => t + Object.keys((p && p.characters) || {}).length, 0);
+          extra = `: builds for ${n} character${n === 1 ? '' : 's'}`;
+        }
+      } catch (e) { /* plain value */ }
+      lines.push(`• ${label}${extra}`);
+    }
+    return lines;
+  }
+  // Accepts a full backup, or an old "Export sections" text (sections only,
+  // for the current profile).
+  function parseBackup(raw) {
+    let parsed;
+    try { parsed = JSON.parse(String(raw || '').trim()); } catch (e) { return { error: 'That isn’t a backup: it isn’t valid JSON. If it was pasted, check nothing got cut off.' }; }
+    if (parsed && parsed.gcToolkitBackup === 1 && parsed.data && typeof parsed.data === 'object') {
+      const data = {};
+      for (const [k] of BACKUP_KEYS) {
+        const v = parsed.data[k];
+        if (v === undefined) continue;
+        if (typeof v !== 'string') return { error: `The backup’s “${k}” entry is damaged. Nothing was restored.` };
+        data[k] = v;
+      }
+      if (!Object.keys(data).length) return { error: 'That backup is empty.' };
+      return { data, when: parsed.exportedAt, from: parsed.toolkit };
+    }
+    if (parsed && parsed.gcSectionsExport === 2 && parsed.data && Array.isArray(parsed.data.sections)) {
+      // Old sections export: merge into the current profile of the sections store.
+      let store;
+      try { store = JSON.parse(lsGet('gc-section-organizer-v2') || 'null'); } catch (e) { store = null; }
+      if (!store || typeof store !== 'object' || !store.profiles) store = { version: 2, profiles: {} };
+      const prof = (window.__gcSections && window.__gcSections.profile && window.__gcSections.profile()) || '__default';
+      store.profiles[prof] = Object.assign({}, store.profiles[prof] || {},
+        { sections: parsed.data.sections, assignments: parsed.data.assignments || {} });
+      return { data: { 'gc-section-organizer-v2': JSON.stringify(store) }, when: parsed.exportedAt, sectionsOnly: true };
+    }
+    return { error: 'That isn’t a Toolkit backup. Use a file or text from “Backup & restore”.' };
+  }
+  async function restoreBackup(raw) {
+    const b = parseBackup(raw);
+    if (b.error) { notifyBad(b.error); return false; }
+    const when = b.when ? new Date(b.when) : null;
+    const body = (b.sectionsOnly ? ['An older “Export sections” copy. It replaces the sections of the current profile only.']
+      : [`Made${when && !isNaN(when) ? ` ${when.toLocaleString()}` : ''}${b.from ? ` with Toolkit ${b.from}` : ''}. It contains:`, ...describeBackup(b.data)])
+      .concat(['', 'This replaces what’s here now (you can Undo), then reloads the page.']).join('\n');
+    if (!(await askConfirm({ title: 'Restore this backup?', body, ok: 'Restore & reload', danger: true }))) return false;
+    const undo = {};
+    for (const [k] of BACKUP_KEYS) undo[k] = lsGet(k);
+    try {
+      localStorage.setItem(BACKUP_UNDO_KEY, JSON.stringify({ at: new Date().toISOString(), data: undo }));
+      for (const [k, v] of Object.entries(b.data)) localStorage.setItem(k, v);
+      sessionStorage.setItem(BACKUP_FLAG, '1');
+    } catch (e) {
+      notifyBad('The browser refused to save the restored data (storage full or blocked). Nothing was changed.');
+      try { for (const [k, v] of Object.entries(undo)) lsSet(k, v); } catch (e2) { /* ignore */ }
+      return false;
+    }
+    location.reload();
+    return true;
+  }
+  const canUndoRestore = () => !!lsGet(BACKUP_UNDO_KEY);
+  async function undoRestore() {
+    let rec = null;
+    try { rec = JSON.parse(lsGet(BACKUP_UNDO_KEY) || 'null'); } catch (e) { rec = null; }
+    if (!rec || !rec.data) { notifyBad('There’s no restore to undo.'); return; }
+    if (!(await askConfirm({ title: 'Undo the restore?', body: 'Puts back the Toolkit data from just before the last restore, then reloads the page.', ok: 'Undo & reload' }))) return;
+    for (const [k] of BACKUP_KEYS) lsSet(k, rec.data[k] === undefined ? null : rec.data[k]);
+    localStorage.removeItem(BACKUP_UNDO_KEY);
+    location.reload();
+  }
+  // After a restore's reload: say so, with Undo.
+  try {
+    if (sessionStorage.getItem(BACKUP_FLAG)) {
+      sessionStorage.removeItem(BACKUP_FLAG);
+      setTimeout(() => notify('Backup restored.', false, { label: 'Undo', fn: undoRestore }), 1500);
+    }
+  } catch (e) { /* ignore */ }
+
+  function openBackup() {
+    if (document.querySelector('.gcb-root')) return;
+    const root = document.createElement('div');
+    root.className = 'gcb-root';
+    const d0 = new Date(), stamp = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
+    root.innerHTML = `<div class="gcb-win" role="dialog" aria-modal="true">
+      <div class="gcb-head">Backup &amp; restore<button type="button" class="gcb-x" title="Close (Esc)">✕</button></div>
+      <div class="gcb-body">
+        <p class="gcb-p">Everything the Toolkit keeps in this browser: sections, artifact builds, the Resin Plan, Set Goals choices,
+        Script Options and the Missing list. Your planner itself isn’t included: your Genshin Center account already syncs it.</p>
+        <h4>Back up</h4>
+        <div class="gcb-row"><button type="button" class="gcb-btn" data-a="file">⇩ Download file</button>
+          <button type="button" class="gcb-btn" data-a="copy">⧉ Copy as text</button></div>
+        <h4>Restore</h4>
+        <div class="gcb-row"><button type="button" class="gcb-btn" data-a="open">📂 Restore from file…</button>
+          <input type="file" accept=".json,application/json,text/plain" hidden></div>
+        <textarea class="gcb-ta" placeholder="…or paste backup text here"></textarea>
+        <div class="gcb-row end"><button type="button" class="gcb-btn" data-a="undo"${canUndoRestore() ? '' : ' disabled'}>↶ Undo last restore</button>
+          <button type="button" class="gcb-btn go" data-a="text" disabled>Restore from text</button></div>
+      </div></div>`;
+    const close = () => { root.remove(); document.removeEventListener('keydown', onKey, true); };
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.gct-ask')) { e.stopPropagation(); close(); } };
+    root.addEventListener('mousedown', (e) => { if (e.target === root) close(); });
+    root.querySelector('.gcb-x').addEventListener('click', close);
+    const file = root.querySelector('input[type=file]');
+    const ta = root.querySelector('.gcb-ta');
+    const go = root.querySelector('[data-a="text"]');
+    ta.addEventListener('input', () => { go.disabled = !ta.value.trim(); });
+    root.querySelector('.gcb-body').addEventListener('click', async (e) => {
+      const a = e.target.closest('[data-a]');
+      if (!a || a.disabled) return;
+      const act = a.getAttribute('data-a');
+      if (act === 'file') {
+        const blob = new Blob([makeBackup()], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `genshin-center-toolkit-backup-${stamp}.json`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        notify('Backup downloaded.');
+      } else if (act === 'copy') {
+        const text = makeBackup();
+        const fallback = () => { ta.value = text; ta.select(); try { document.execCommand('copy'); } catch (e2) { /* ignore */ } go.disabled = false; };
+        try { await navigator.clipboard.writeText(text); notify('Backup copied. Paste it somewhere safe (a note, a message to yourself…).'); }
+        catch (e2) { fallback(); notify('Copied into the box below: select it and copy if your browser didn’t.'); }
+      } else if (act === 'open') {
+        file.click();
+      } else if (act === 'text') {
+        await restoreBackup(ta.value);
+      } else if (act === 'undo') {
+        await undoRestore();
+      }
+    });
+    file.addEventListener('change', () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      if (f.size > 5 * 1024 * 1024) { notifyBad('That file is too large to be a Toolkit backup.'); file.value = ''; return; }
+      const reader = new FileReader();
+      reader.onload = () => { file.value = ''; restoreBackup(String(reader.result || '')); };
+      reader.onerror = () => { file.value = ''; notifyBad('Couldn’t read that file.'); };
+      reader.readAsText(f);
+    });
+    document.addEventListener('keydown', onKey, true);
+    document.body.appendChild(root);
+  }
 
   // ============================================================
   // 4. AR 60 leyline mora
@@ -7425,133 +7631,6 @@
 
   // Modal with a textarea — used by export/import because prompt() caps
   // input around ~2000 chars and silently truncates larger pastes.
-  function showTextModal(opts) {
-    // opts: { title, note, value, readonly, confirmLabel, onConfirm(text), extraButton: {label, handler(textarea)} }
-    const overlay = document.createElement('div');
-    overlay.className = 'gc-modal-overlay';
-    const modal = document.createElement('div');
-    modal.className = 'gc-modal';
-
-    const title = document.createElement('h3');
-    title.textContent = opts.title;
-    modal.appendChild(title);
-
-    if (opts.note) {
-      const note = document.createElement('p');
-      note.textContent = opts.note;
-      modal.appendChild(note);
-    }
-
-    const ta = document.createElement('textarea');
-    ta.value = opts.value || '';
-    ta.readOnly = !!opts.readonly;
-    ta.spellcheck = false;
-    modal.appendChild(ta);
-
-    const buttons = document.createElement('div');
-    buttons.className = 'gc-modal-buttons';
-
-    const close = () => {
-      overlay.remove();
-      document.removeEventListener('keydown', onKey, true);
-    };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
-    document.addEventListener('keydown', onKey, true);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-
-    if (opts.extraButton) {
-      const extra = document.createElement('button');
-      extra.className = 'gc-btn';
-      extra.textContent = opts.extraButton.label;
-      extra.addEventListener('click', () => opts.extraButton.handler(ta, extra));
-      buttons.appendChild(extra);
-    }
-
-    const cancel = document.createElement('button');
-    cancel.className = 'gc-btn';
-    cancel.textContent = opts.onConfirm ? 'Cancel' : 'Close';
-    cancel.addEventListener('click', close);
-    buttons.appendChild(cancel);
-
-    if (opts.onConfirm) {
-      const ok = document.createElement('button');
-      ok.className = 'gc-btn';
-      ok.textContent = opts.confirmLabel || 'OK';
-      ok.addEventListener('click', () => {
-        // onConfirm returns true to close, false/undefined-with-error to stay open
-        Promise.resolve(opts.onConfirm(ta.value)).then((r) => { if (r !== false) close(); });
-      });
-      buttons.appendChild(ok);
-    }
-
-    modal.appendChild(buttons);
-    overlay.appendChild(modal);
-    document.body.appendChild(overlay);
-    if (opts.readonly) ta.select();
-    else ta.focus();
-  }
-
-  function exportState() {
-    const payload = JSON.stringify({
-      gcSectionsExport: 2,
-      profile: currentProfileKey,
-      exportedAt: new Date().toISOString(),
-      data: { sections: state.sections, assignments: state.assignments }
-    });
-    showTextModal({
-      title: `Export — profile "${currentProfileKey === DEFAULT_PROFILE ? '(default)' : currentProfileKey}"`,
-      note: 'Copy this and keep it somewhere safe (notes file, etc).',
-      value: payload,
-      readonly: true,
-      extraButton: {
-        label: 'Copy to clipboard',
-        handler: (ta, btn) => {
-          const done = () => { btn.textContent = 'Copied ✓'; setTimeout(() => btn.textContent = 'Copy to clipboard', 1500); };
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(ta.value).then(done, () => { ta.select(); document.execCommand('copy'); done(); });
-          } else {
-            ta.select();
-            document.execCommand('copy');
-            done();
-          }
-        }
-      }
-    });
-  }
-
-  function importState() {
-    showTextModal({
-      title: 'Import section data',
-      note: `Paste exported data below. This REPLACES sections and assignments for profile "${currentProfileKey === DEFAULT_PROFILE ? '(default)' : currentProfileKey}".`,
-      value: '',
-      readonly: false,
-      confirmLabel: 'Import',
-      onConfirm: async (raw) => {
-        if (!raw || !raw.trim()) return false;
-        let parsed;
-        try {
-          parsed = JSON.parse(raw.trim());
-        } catch (e) {
-          notifyBad('Import failed: that isn\'t valid JSON.\n(If you pasted from a source that wraps lines, make sure nothing got cut off.)');
-          return false;
-        }
-        if (!parsed || parsed.gcSectionsExport !== 2 || !parsed.data) {
-          notifyBad('Import failed: unrecognized format. Use data from this script\'s Export.');
-          return false;
-        }
-        const incoming = sanitizeProfileState(parsed.data);
-        const summary = `${incoming.sections.length} section(s), ${Object.keys(incoming.assignments).length} assignment(s)`;
-        if (!(await askConfirm({ title: `Import ${summary}?`, body: 'This replaces this profile’s current sections and assignments.', ok: 'Import', danger: true }))) return false;
-        state.sections = incoming.sections;
-        state.assignments = incoming.assignments;
-        saveState();
-        scheduleRender(true);
-        console.log(`[gc-sections] imported ${summary} (from export dated ${parsed.exportedAt || 'unknown'})`);
-        return true;
-      }
-    });
-  }
-
   // ---------- Planner order sync ----------
   // Writes to the site's own roster order. Safety rules, all enforced below:
   //  * Reorder by PERMUTING INDICES only — entries are never rebuilt from a
@@ -7830,11 +7909,11 @@
     }
     if (S.sections) {
       if (any) addSep();
-      addItem('⇪ Export sections', exportState);
-      addItem('⇩ Import sections', importState);
+      addItem('⇅ Backup & restore', () => window.__gcToolkit && window.__gcToolkit.backup());
       any = true;
     }
     addSep();
+    if (!S.sections) addItem('⇅ Backup & restore', () => window.__gcToolkit && window.__gcToolkit.backup());
     addItem('⚙ Script Options', () => window.__gcToolkit && window.__gcToolkit.openOptions());
     addSep();
 
@@ -9117,6 +9196,6 @@
     try { console.table(rows); } catch (e) { /* ignore */ }
     return rows;
   };
-  window.__gcToolkit = { clock: CLOCK, version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel, selfTest, site: SITE };
+  window.__gcToolkit = { clock: CLOCK, version: VERSION, settings: () => Object.assign({}, SETTINGS), effective: () => Object.assign({}, ON), openOptions: openPanel, backup: openBackup, selfTest, site: SITE };
   console.log(`[gc-toolkit] v${VERSION} loaded — on: ${ALL_OPTIONS.filter(o => ON[o.key] === true).map(o => o.key).join(', ')}`);
 })();
