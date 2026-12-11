@@ -8035,7 +8035,7 @@
   function materialsOpenable() { return !!(window.__gcMaterials && typeof window.__gcMaterials.toggle === 'function'); }
   function rowActions() {
     const a = [];
-    if (S.sections && S.rowAddSection) a.push({ key: 'add', label: '＋ Section', glyph: '＋', cap: '+ Section', title: 'Add a section', run: handleAddSection });
+    if (S.sections && S.rowAddSection) a.push({ key: 'add', label: '＋ Section', glyph: '＋', cap: 'Section', title: 'Add a section', run: handleAddSection });
     if (materialsOpenable() && window.__gcMaterials.showButton) a.push({ key: 'materials', label: '❖ Materials', glyph: '❖', cap: 'Materials', title: 'Materials (Alt+M)', run: () => window.__gcMaterials.toggle() });
     if (goalsOpenable() && S.rowGoals) a.push({ key: 'setgoals', label: '🎯 Set Goals', glyph: '🎯', cap: 'Goals', title: 'Set goals on active characters/weapons', run: () => window.__gcGoals.open() });
     if (rosterAvailable() && window.__gcRoster.showButton !== false) a.push({ key: 'roster', label: '▤ Roster', glyph: '▤', cap: 'Roster', title: 'Roster tables (Alt+R)', run: openRoster });
@@ -8123,7 +8123,7 @@
   // Phones: a short name under each of the site's round buttons, from the
   // button's own (translated) tooltip. English names are shortened; other
   // languages get the tooltip when it's short enough to fit.
-  const SITE_CAPS = { 'Add Character': '+ Character', 'Add Weapon': '+ Weapon', 'Manage Inventory': 'Inventory',
+  const SITE_CAPS = { 'Add Character': 'Character', 'Add Weapon': 'Weapon', 'Manage Inventory': 'Inventory',
     'Manage Priority': 'Priority', 'Options': 'Options' };
   function captionSiteIcons() {
     if (!S.rowCaptions) return;
@@ -8756,15 +8756,13 @@
   }
   function positionMenu(menu, anchorEvent) {
     const rect = anchorEvent.currentTarget.getBoundingClientRect();
-    menu.style.left = (rect.left + window.scrollX) + 'px';
+    // Measure first and keep it on screen from the start: a menu that pokes
+    // past the right edge, even for a frame, widens the page on phones.
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    menu.style.left = '0px';
+    const w = menu.offsetWidth;
+    menu.style.left = (Math.max(8, Math.min(rect.left, vw - w - 8)) + window.scrollX) + 'px';
     menu.style.top = (rect.bottom + window.scrollY + 4) + 'px';
-    // If menu goes off the right edge, nudge left
-    requestAnimationFrame(() => {
-      const mr = menu.getBoundingClientRect();
-      if (mr.right > window.innerWidth - 8) {
-        menu.style.left = (window.innerWidth - mr.width - 8 + window.scrollX) + 'px';
-      }
-    });
   }
   function openMenu(menu, anchorEvent) {
     document.body.appendChild(menu);
