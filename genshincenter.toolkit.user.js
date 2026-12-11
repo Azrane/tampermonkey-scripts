@@ -600,6 +600,11 @@
       });
       panel.nav.appendChild(b);
     }
+    // Phones: the page list scrolls sideways; keep the open page's tab in view.
+    const onTab = panel.nav.querySelector('button.on');
+    if (onTab && panel.nav.scrollWidth > panel.nav.clientWidth) {
+      panel.nav.scrollLeft = Math.max(0, onTab.offsetLeft - (panel.nav.clientWidth - onTab.offsetWidth) / 2);
+    }
 
     // Page
     const pane = panel.pane;
@@ -7320,8 +7325,8 @@
     .gc-menu-head { padding: 6px 12px 2px; font: 700 10.5px Montserrat, sans-serif; letter-spacing: 0.6px;
       text-transform: uppercase; color: #ffd780; opacity: 0.8; }
     /* Phones: names under the round buttons */
-    [data-gc-cap] { position: relative; overflow: visible !important; margin-bottom: 15px !important; }
-    [data-gc-cap]::after { content: attr(data-gc-cap); position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
+    .gc-phone-row [data-gc-cap] { position: relative; overflow: visible !important; margin-bottom: 15px !important; }
+    .gc-phone-row [data-gc-cap]::after { content: attr(data-gc-cap); position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
       font: 600 10.5px/1.1 Montserrat, sans-serif; color: rgba(236, 229, 216, 0.85); white-space: nowrap; pointer-events: none;
       text-shadow: 0 1px 2px #000; }
     .gc-color-grid {
@@ -8129,6 +8134,10 @@
     if (!S.rowCaptions) return;
     const siteButtons = document.querySelector('[class*="Farm_buttons"]:not([data-gc-row2])');
     if (!siteButtons) return;
+    // The site shows round buttons only on narrow screens (its wide row is
+    // then 0px wide); the gear is round on both, so label only in that layout.
+    const rect = siteButtons.querySelector('[class*="Farm_centeredRectButtons"]');
+    document.documentElement.classList.toggle('gc-phone-row', !rect || rect.getBoundingClientRect().width === 0);
     for (const b of siteButtons.querySelectorAll('[class*="BigIconButton_button"]')) {
       if (b.hasAttribute('data-gc-cap')) continue;
       const t = (b.title || '').trim();
@@ -8191,6 +8200,7 @@
   // Re-check periodically: React can re-render the site's buttons without
   // touching the item list, and the window can be resized. Cheap and idempotent.
   CLOCK.every(1500, ensureButtonRows, { onChange: true });
+  window.addEventListener('resize', captionSiteIcons, { passive: true });
 
   // ---------- Manage Priority -> Priority by section ----------
   // The site's button is found by its own translated label, so this works in
