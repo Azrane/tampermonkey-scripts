@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Missing Characters & Weapons
 // @namespace    https://genshin-center.com/
-// @version      1.0.3
+// @version      1.1.0
 // @description  A "Missing" button on the planner lists the characters and weapons that have no card in your planner. Add one through the site's own Add window, or hide the ones you don't want listed. Weapons show 5★ by default, with rarity and type filters and a search box.
 // @author       Azrane
 // @match        https://genshin-center.com/planner*
@@ -371,7 +371,17 @@
   }
 
   // ---------- "Missing" button beside the site's Add buttons ----------
+  // The Toolkit's Script Options can switch this button off (Missing is also
+  // in its ☰ Toolkit menu, which works on phones too).
+  function siteButtonWanted() {
+    try {
+      const t = JSON.parse(localStorage.getItem('gc-toolkit-settings-v1') || '{}') || {};
+      return t.missingSiteButton !== false;
+    } catch (e) { return true; }
+  }
+  const SHOW_SITE_BUTTON = siteButtonWanted();
   function ensureButton() {
+    if (!SHOW_SITE_BUTTON) { document.querySelectorAll('[data-gcm-btn]').forEach(b => b.remove()); return; }
     for (const addW of document.querySelectorAll('button')) {
       if (addW.hasAttribute('data-gcm-btn') || addW.textContent.trim() !== 'Add Weapon') continue;
       const next = addW.nextElementSibling;
@@ -387,5 +397,11 @@
   }
   setInterval(ensureButton, 1500);
   setTimeout(ensureButton, 600);
-  window.__gcMissing = { open: openWindow, data: siteData };
+  window.__gcMissing = {
+    version: '1.1.0',
+    open: openWindow,
+    data: siteData,
+    hiddenCounts: () => ({ c: state.hidden.c.length, w: state.hidden.w.length }),
+    unhideAll: () => { state.hidden = { c: [], w: [] }; save(); if (root && !root.hidden) render(); }
+  };
 })();

@@ -7,7 +7,7 @@ Userscripts for [Tampermonkey](https://www.tampermonkey.net/). To install one, o
 ### Toolkit
 [Install](https://raw.githubusercontent.com/Azrane/tampermonkey-scripts/main/genshincenter.toolkit.user.js) · `genshincenter.toolkit.user.js`
 
-Everything for the [Genshin Center planner](https://genshin-center.com/planner) in one script. Each part can be switched on or off under **More Options → Script Options**.
+Everything for the [Genshin Center planner](https://genshin-center.com/planner) in one script. Each part can be switched on or off in **Script Options**: open it from the **☰ Toolkit** menu at the end of the second button row, or under the site's More Options. Its **Help & about** page has a site check and a *Report a problem* link.
 
 - **Sections**: group cards into coloured, collapsible sections with a pause/resume toggle and a ⋯ menu; move a card with the coloured dot on its name bar.
 - **Roster**: a sortable, filterable table of every character and weapon card.
@@ -20,7 +20,7 @@ Everything for the [Genshin Center planner](https://genshin-center.com/planner) 
 ### Missing Characters & Weapons
 [Install](https://raw.githubusercontent.com/Azrane/tampermonkey-scripts/main/genshincenter.missing.user.js) · `genshincenter.missing.user.js`
 
-A **Missing** button lists the characters and weapons that have no card in your planner. **+ Add** opens the site's own Add window for it; **Hide** stops listing it.
+A **Missing** button lists the characters and weapons that have no card in your planner. **+ Add** opens the site's own Add window for it; **Hide** stops listing it. With the Toolkit installed it's also in the **☰ Toolkit** menu (so it works on phones), and its settings are on the **Missing list** page of Script Options.
 
 ## Seelie.me
 
