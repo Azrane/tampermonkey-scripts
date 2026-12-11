@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.16.0
+// @version      1.17.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.16.0';
+  const VERSION = '1.17.0';
 
   // ============================================================
   // 1. Settings
@@ -43,20 +43,29 @@
       { key: 'sections', label: 'Sections', def: true,
         info: 'Group cards into named, colored, collapsible sections. Adds a section badge under each card name.' },
       { key: 'orderSync', label: 'Order sync tools', def: true, parent: 'sections',
-        info: '"Sync order to planner" / "Undo order sync" in the ⚙ More menu: rewrites the site’s own card order to match your sections.' }
+        info: '"Sync order to planner" / "Undo order sync" in the ☰ Toolkit menu: rewrites the site’s own card order to match your sections.' },
+      { key: 'priorityTakeover', label: 'Manage Priority opens Priority by section', def: true, parent: 'sections',
+        info: 'The site’s Manage Priority button opens the Toolkit’s version, which also moves cards between sections. Its window has a link to the site’s original.' }
     ]},
     { title: 'Second button row', options: [
       { key: 'row', label: 'Second button row', def: true,
-        info: 'An extra row of buttons under Add Character / Add Weapon / Manage Inventory / Manage Priority.' },
+        info: 'A row under the site’s buttons with the buttons you pin, and the ☰ Toolkit menu that holds everything.' },
       { key: 'rowAddSection', label: '＋ Section button', def: true, parent: ['row', 'sections'] },
-      { key: 'rowPauseAll', label: '⏸ Pause All / ▶ Resume All', def: true, parent: 'row' },
-      { key: 'rowCollapse', label: '⊟ Collapse / ⊞ Expand', def: true, parent: ['row', 'sections'] },
-      { key: 'rowPriority', label: '⇅ Priority by section', def: true, parent: ['row', 'sections'],
-        info: 'A window with a box per section: drag cards between boxes to change their section and priority together, and drag sections to reorder them.' },
+      { key: 'rowMaterials', label: '❖ Materials button', def: true, parent: 'materials',
+        info: 'On the second row, or on the site’s own row when the second row is off.' },
+      { key: 'rowGoals', label: '🎯 Set Goals button', def: true, parent: ['row', 'goalsPane'] },
       { key: 'rowRoster', label: '▤ Roster button', def: true, parent: 'roster',
         info: 'On the second row, or on the site’s own row when the second row is off.' },
-      { key: 'rowMaterials', label: '❖ Materials button', def: true, parent: 'materials',
-        info: 'On the second row, or on the site’s own row when the second row is off.' }
+      { key: 'pinPriority', label: '⇅ Priority by section button', def: false, parent: ['row', 'sections'],
+        info: 'A window with a box per section: drag cards between boxes to change their section and priority together, and drag sections to reorder them.' },
+      { key: 'pinPauseAll', label: '⏸ Pause all / ▶ Resume all buttons', def: false, parent: 'row' },
+      { key: 'pinCollapse', label: '⊟ Collapse all / ⊞ Expand all buttons', def: false, parent: ['row', 'sections'] },
+      { key: 'rowCaptions', label: 'Labels under the round buttons on phones', def: true,
+        info: 'On narrow screens the buttons are round icons. This adds a short name under each one, the site’s included.' }
+    ]},
+    { title: 'Cards', options: [
+      { key: 'trashConfirm', label: 'Safer 🗑 remove button', def: true,
+        info: 'More room between ⏻ and 🗑 on each card. If the site’s “Require confirmation for item deletion” is set to No Confirmation, the first tap only arms 🗑 (it turns red for 3 seconds) and the second removes the card.' }
     ]},
     { title: 'Inventory & panels', options: [
       { key: 'wheel', label: 'Scroll-wheel quantity editing', def: true,
@@ -106,7 +115,7 @@
     ]},
     { title: 'Goal Presets', options: [
       { key: 'goalsPane', label: '🎯 Set Goals button', def: true, migrate: 'goalsMax',
-        info: 'Opens a pane to set goals on active characters/weapons (or one section): a custom target, the next step, or max. Nothing is set below where it is now. Button is on the second row.' },
+        info: 'Opens a pane to set goals on active characters/weapons (or one section): a custom target, the next step, or max. Nothing is set below where it is now. Pin its button to the second row, or open it from ☰ Toolkit.' },
       { key: 'craft', label: '⚗ Craft button on cards', def: true,
         info: 'Crafts what a card already counts as crafted (talent books, weapon materials, enemy drops, gems) without levelling it up, e.g. pre-farming for a custom character.' }
     ]}
@@ -395,16 +404,7 @@
       font: 600 13px/1.45 Montserrat, sans-serif; color: #ece5d8; }
     .gcm-health b { color: #ffb86b; }
     .gcm-health ul { margin: 6px 0 0 18px; padding: 0; }
-    .gcb-root { position: fixed; inset: 0; z-index: 10008; background: rgba(10,10,20,0.75); display: flex; align-items: center; justify-content: center;
-      font-family: Montserrat, sans-serif; color: #ece5d8; }
-    .gcb-win { width: min(460px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; background: #1e2231; border-radius: 8px;
-      border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 0 12px rgba(0,0,0,0.9); }
-    .gcb-head { display: flex; align-items: center; padding: 10px 14px; font: 800 16px Montserrat, sans-serif; text-shadow: 0 1px 2px #000;
-      background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
-    .gcb-x { margin-left: auto; background: none; border: none; color: #ece5d8; font-size: 16px; cursor: pointer; }
-    .gcb-body { padding: 10px 14px 14px; }
-    .gcb-p { margin: 0 0 6px; font: 600 12px/1.5 Montserrat, sans-serif; color: rgba(236,229,216,0.75); }
-    .gcb-body h4 { margin: 12px 0 6px; font: 700 11px Montserrat, sans-serif; color: #ffd780; letter-spacing: 0.5px; text-transform: uppercase; }
+    .gcb-body { padding: 4px 14px 14px; }
     .gcb-row { display: flex; flex-wrap: wrap; gap: 8px; }
     .gcb-row.end { justify-content: flex-end; margin-top: 8px; }
     .gcb-btn { font: 700 13px Montserrat, sans-serif; padding: 7px 14px; border-radius: 16px; border: 1px solid rgba(56,166,194,0.5);
@@ -538,10 +538,13 @@
   const PANEL_PAGES = [
     { id: 'planner', icon: '▦', title: 'Planner page', features: [
       { key: 'sections', title: 'Sections', desc: 'Group your cards into named, coloured sections you can collapse and reorder.',
-        rows: ['orderSync'] },
-      { key: 'row', title: 'Second button row', desc: 'A row of quick buttons under the site’s own buttons.',
-        chips: { head: 'Buttons on the row', keys: ['rowAddSection', 'rowPauseAll', 'rowCollapse', 'rowPriority', 'goalsPane', 'rowRoster', 'rowMaterials'] },
+        rows: ['orderSync', 'priorityTakeover'] },
+      { key: 'row', title: 'Second button row', desc: 'The buttons you pin, then ☰ Toolkit: a menu with every Toolkit tool, pinned or not.',
+        chips: { head: 'Pinned to the row', keys: ['rowAddSection', 'rowMaterials', 'rowGoals', 'rowRoster', 'pinPriority', 'pinPauseAll', 'pinCollapse'] },
+        rowsAfter: ['rowCaptions'],
         note: 'When the row is off, the Roster and Materials buttons move to the site’s own row.' },
+      { key: null, title: 'Cards', desc: 'Changes to the planner’s own character and weapon cards.',
+        rows: ['trashConfirm'] },
       { key: null, title: 'Inventory boxes & sidebar', desc: 'Small conveniences in the site’s inventory dialogs and sidebar.',
         rows: ['wheel', ['wheelHover'], 'panelCollapse', 'ar60'] }
     ]},
@@ -557,15 +560,16 @@
     ]},
     { id: 'goals', icon: '🎯', title: 'Goals & artifacts', features: [
       { key: 'goalsPane', title: 'Set Goals', desc: 'Set goals on active characters/weapons or one section: a custom target, the next step, or max. Nothing is set below where it is now.' },
-      { key: 'craft', title: 'Craft for a character', desc: 'A ⚗ button next to Ascend on each card crafts what that card counts as crafted, without changing its level: lower tiers out, crafted tier in, Mora out, plus any crafting-bonus extras. Undo from ⚙ More.' },
+      { key: 'craft', title: 'Craft for a character', desc: 'A ⚗ button next to Ascend on each card crafts what that card counts as crafted, without changing its level: lower tiers out, crafted tier in, Mora out, plus any crafting-bonus extras. Undo from ☰ Toolkit.' },
       { key: 'artifacts', title: 'Artifact Goals', desc: 'Named artifact builds per character (sets, main stats, substats) under each character card.',
         rows: ['artCardChecks'] }
-    ]}
+    ]},
+    { id: 'backup', icon: '⇩', title: 'Backup & restore', custom: 'backup', features: [] }
   ];
   // Short chip labels; the full label stays in the tooltip.
   const CHIP_LABELS = {
-    rowAddSection: '＋ Section', rowPauseAll: '⏸ Pause / ▶ Resume all', rowCollapse: '⊟ Collapse / ⊞ Expand',
-    goalsPane: '🎯 Set Goals', rowRoster: '▤ Roster', rowMaterials: '❖ Materials', rowPriority: '⇅ Priority',
+    rowAddSection: '＋ Section', pinPauseAll: '⏸ Pause / ▶ Resume all', pinCollapse: '⊟ Collapse / ⊞ Expand all',
+    rowGoals: '🎯 Set Goals', rowRoster: '▤ Roster', rowMaterials: '❖ Materials', pinPriority: '⇅ Priority',
     matWeekly: 'Weekly bosses', matTalent: 'Talent books', matWeapon: 'Weapon materials', matEnemy: 'Enemy drops',
     matGems: 'Gems', matLocal: 'Local specialties', matResin: 'Resin Plan'
   };
@@ -587,7 +591,7 @@
       if (p === page) b.className = 'on';
       const masters = p.features.map(f => f.key).filter(Boolean);
       const on = masters.some(k => draft[k] === true);
-      b.innerHTML = `<span class="ic">${p.icon}</span><span class="nm">${p.title}</span><span class="dot${on ? '' : ' off'}"></span>`;
+      b.innerHTML = `<span class="ic">${p.icon}</span><span class="nm">${p.title}</span>${p.custom ? '' : `<span class="dot${on ? '' : ' off'}"></span>`}`;
       b.addEventListener('click', () => {
         panel.page = p.id;
         try { localStorage.setItem(PANEL_PAGE_KEY, p.id); } catch (e) { /* ignore */ }
@@ -657,6 +661,7 @@
         else into.appendChild(row(it, false));
       }
     };
+    if (page.custom === 'backup') renderBackupPage(pane);
     for (const f of page.features) {
       const card = document.createElement('div');
       card.className = 'gco-feature';
@@ -749,11 +754,14 @@
   }
 
   function onPanelKey(e) {
-    if (panel && e.key === 'Escape') { e.stopImmediatePropagation(); closePanel(); }
+    if (panel && e.key === 'Escape' && !document.querySelector('.gct-ask')) { e.stopImmediatePropagation(); closePanel(); }
   }
 
-  function openPanel() {
-    if (panel) return;
+  function openPanel(pageId) {
+    if (panel) {
+      if (typeof pageId === 'string') { panel.page = pageId; panel.pane.scrollTop = 0; renderPanel(); }
+      return;
+    }
     const root = document.createElement('div');
     root.className = 'gco-root';
     root.setAttribute('data-gcm-panel', '1');
@@ -765,7 +773,6 @@
       <div class="gco-body"><nav class="gco-nav"></nav><div class="gco-pane"></div></div>
       <div class="gco-foot">
         <button type="button" class="gco-btn ghost gco-reset">Reset to defaults</button>
-        <button type="button" class="gco-btn ghost gco-backup">Backup &amp; restore</button>
         <span class="gco-note"></span>
         <button type="button" class="gco-btn ghost gco-cancel">Cancel</button>
         <button type="button" class="gco-btn save gco-save">Save &amp; reload</button>
@@ -775,6 +782,7 @@
     document.body.appendChild(root);
     let page = 'planner';
     try { page = localStorage.getItem(PANEL_PAGE_KEY) || 'planner'; } catch (e) { /* ignore */ }
+    if (typeof pageId === 'string') page = pageId;
     panel = {
       root, nav: win.querySelector('.gco-nav'), pane: win.querySelector('.gco-pane'),
       note: win.querySelector('.gco-note'), save: win.querySelector('.gco-save'),
@@ -782,7 +790,6 @@
     };
     win.querySelector('.gco-x').addEventListener('click', closePanel);
     win.querySelector('.gco-cancel').addEventListener('click', closePanel);
-    win.querySelector('.gco-backup').addEventListener('click', openBackup);
     win.querySelector('.gco-reset').addEventListener('click', () => {
       for (const o of ALL_OPTIONS) panel.draft[o.key] = o.def;
       renderPanel();
@@ -921,7 +928,8 @@
     const when = b.when ? new Date(b.when) : null;
     const body = (b.sectionsOnly ? ['An older “Export sections” copy. It replaces the sections of the current profile only.']
       : [`Made${when && !isNaN(when) ? ` ${when.toLocaleString()}` : ''}${b.from ? ` with Toolkit ${b.from}` : ''}. It contains:`, ...describeBackup(b.data)])
-      .concat(['', 'This replaces what’s here now (you can Undo), then reloads the page.']).join('\n');
+      .concat(['', 'This replaces what’s here now (you can Undo), then reloads the page.'])
+      .concat(panel && ALL_OPTIONS.some(o => panel.draft[o.key] !== SETTINGS[o.key]) ? ['Your unsaved Script Options changes will be lost.'] : []).join('\n');
     if (!(await askConfirm({ title: 'Restore this backup?', body, ok: 'Restore & reload', danger: true }))) return false;
     const undo = {};
     for (const [k] of BACKUP_KEYS) undo[k] = lsGet(k);
@@ -955,35 +963,37 @@
     }
   } catch (e) { /* ignore */ }
 
-  function openBackup() {
-    if (document.querySelector('.gcb-root')) return;
-    const root = document.createElement('div');
-    root.className = 'gcb-root';
+  // The "Backup & restore" page of Script Options.
+  function openBackup() { openPanel('backup'); }
+  function renderBackupPage(pane) {
     const d0 = new Date(), stamp = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
-    root.innerHTML = `<div class="gcb-win" role="dialog" aria-modal="true">
-      <div class="gcb-head">Backup &amp; restore<button type="button" class="gcb-x" title="Close (Esc)">✕</button></div>
+    const box = document.createElement('div');
+    box.className = 'gco-feature gcb-page';
+    box.innerHTML = `
+      <div class="gco-master"><div class="txt"><h3>Back up</h3>
+        <p>Everything the Toolkit keeps in this browser: sections, artifact builds, the Resin Plan, Set Goals choices,
+        Script Options and the Missing list. Your planner itself isn’t included: your Genshin Center account already syncs it.</p></div></div>
+      <div class="gcb-body"><div class="gcb-row"><button type="button" class="gcb-btn" data-a="file">⇩ Download file</button>
+        <button type="button" class="gcb-btn" data-a="copy">⧉ Copy as text</button></div></div>`;
+    const box2 = document.createElement('div');
+    box2.className = 'gco-feature gcb-page';
+    box2.innerHTML = `
+      <div class="gco-master"><div class="txt"><h3>Restore</h3>
+        <p>Replaces the Toolkit data in this browser with the backup’s, then reloads the page. You can undo it.</p></div></div>
       <div class="gcb-body">
-        <p class="gcb-p">Everything the Toolkit keeps in this browser: sections, artifact builds, the Resin Plan, Set Goals choices,
-        Script Options and the Missing list. Your planner itself isn’t included: your Genshin Center account already syncs it.</p>
-        <h4>Back up</h4>
-        <div class="gcb-row"><button type="button" class="gcb-btn" data-a="file">⇩ Download file</button>
-          <button type="button" class="gcb-btn" data-a="copy">⧉ Copy as text</button></div>
-        <h4>Restore</h4>
         <div class="gcb-row"><button type="button" class="gcb-btn" data-a="open">📂 Restore from file…</button>
           <input type="file" accept=".json,application/json,text/plain" hidden></div>
         <textarea class="gcb-ta" placeholder="…or paste backup text here"></textarea>
         <div class="gcb-row end"><button type="button" class="gcb-btn" data-a="undo"${canUndoRestore() ? '' : ' disabled'}>↶ Undo last restore</button>
           <button type="button" class="gcb-btn go" data-a="text" disabled>Restore from text</button></div>
-      </div></div>`;
-    const close = () => { root.remove(); document.removeEventListener('keydown', onKey, true); };
-    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.gct-ask')) { e.stopPropagation(); close(); } };
-    root.addEventListener('mousedown', (e) => { if (e.target === root) close(); });
-    root.querySelector('.gcb-x').addEventListener('click', close);
-    const file = root.querySelector('input[type=file]');
-    const ta = root.querySelector('.gcb-ta');
-    const go = root.querySelector('[data-a="text"]');
+      </div>`;
+    pane.appendChild(box);
+    pane.appendChild(box2);
+    const file = box2.querySelector('input[type=file]');
+    const ta = box2.querySelector('.gcb-ta');
+    const go = box2.querySelector('[data-a="text"]');
     ta.addEventListener('input', () => { go.disabled = !ta.value.trim(); });
-    root.querySelector('.gcb-body').addEventListener('click', async (e) => {
+    const onClick = async (e) => {
       const a = e.target.closest('[data-a]');
       if (!a || a.disabled) return;
       const act = a.getAttribute('data-a');
@@ -1002,7 +1012,7 @@
         const text = makeBackup();
         const fallback = () => { ta.value = text; ta.select(); try { document.execCommand('copy'); } catch (e2) { /* ignore */ } go.disabled = false; };
         try { await navigator.clipboard.writeText(text); notify('Backup copied. Paste it somewhere safe (a note, a message to yourself…).'); }
-        catch (e2) { fallback(); notify('Copied into the box below: select it and copy if your browser didn’t.'); }
+        catch (e2) { fallback(); notify('Copied into the box under Restore: select it and copy if your browser didn’t.'); }
       } else if (act === 'open') {
         file.click();
       } else if (act === 'text') {
@@ -1010,7 +1020,9 @@
       } else if (act === 'undo') {
         await undoRestore();
       }
-    });
+    };
+    box.addEventListener('click', onClick);
+    box2.addEventListener('click', onClick);
     file.addEventListener('change', () => {
       const f = file.files && file.files[0];
       if (!f) return;
@@ -1020,8 +1032,6 @@
       reader.onerror = () => { file.value = ''; notifyBad('Couldn’t read that file.'); };
       reader.readAsText(f);
     });
-    document.addEventListener('keydown', onKey, true);
-    document.body.appendChild(root);
   }
 
   // ============================================================
@@ -1054,6 +1064,44 @@
       }, 0);
     }, true);
   }
+
+  // ============================================================
+  // 4b. Card remove guard
+  // ============================================================
+  // On phones the card's 🗑 sits right beside ⏻. Leave a wider gap between
+  // them, and when the site's own "Require confirmation for item deletion"
+  // is set to No Confirmation (one tap deletes), make the first tap only arm
+  // the button. With the site's confirmation on, it already asks: no double ask.
+  if (ON.trashConfirm) part('Card remove guard', () => {
+    const st = document.createElement('style');
+    st.textContent = `
+      [class*="ItemPanel_pauseButton"] { right: 54px !important; }
+      .gc-sec-btn { right: 92px !important; }
+      [data-gc-armed] [class*="CircleButton_inner"] { background: rgb(252,68,69) !important; }
+      [data-gc-armed] [class*="CircleButton_glow"] { box-shadow: 0 0 10px 3px rgba(252,68,69,0.85) !important; opacity: 1 !important; }`;
+    document.head.appendChild(st);
+    const siteAsks = () => {
+      const h = SITE.hub('options', 'setOptions');
+      return !(h && h.options && h.options.ignoreConfirm);
+    };
+    let armed = null, timer = 0;
+    const disarm = () => { if (armed) armed.removeAttribute('data-gc-armed'); armed = null; clearTimeout(timer); };
+    document.addEventListener('click', (e) => {
+      const w = e.target.closest && e.target.closest('[class*="ItemPanel_trashButton"]');
+      if (!w) { if (armed) disarm(); return; }
+      if (armed === w) { disarm(); return; } // second tap: let the site remove it
+      if (siteAsks()) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      disarm();
+      armed = w;
+      w.setAttribute('data-gc-armed', '1');
+      const card = w.closest('[class*="ItemPanel_itemWrapper"]');
+      const nm = card && card.querySelector('[class*="ItemPanel_nameBar"]');
+      notify(`Tap 🗑 again to remove ${(nm && nm.textContent.trim()) || 'this card'}.`);
+      timer = setTimeout(disarm, 3000);
+    }, true);
+  });
 
   // ============================================================
   // 5. Old-script detection
@@ -1721,7 +1769,7 @@
     cols.appendChild(right);
     const foot = el('div', 'gsg-foot');
     const note = el('span', 's');
-    note.innerHTML = '<span class="long">Undo from ⚙ More or the message after applying</span>';
+    note.innerHTML = '<span class="long">Undo from ☰ Toolkit or the message after applying</span>';
     const cancel = el('button', 'gsg-btn no', 'Cancel');
     cancel.type = 'button';
     cancel.title = 'Close without changing anything (Esc)';
@@ -1765,7 +1813,7 @@
 
   // ============================================================
   // Integration: Section Organizer puts the button on its second row and
-  // Undo in its ⚙ More menu when it finds this object.
+  // Undo in its ☰ Toolkit menu when it finds this object.
   // ============================================================
   window.__gcGoals = tag({
     version: '2.0.0',
@@ -4941,7 +4989,7 @@
       const worse = Object.keys(remAfter).filter(i => +i !== shown.index && remBefore[i] && remAfter[i].rem > remBefore[i].rem)
         .map(i => remAfter[i].name);
       craftToast(`Crafted for ${name}.` + (worse.length ? ` Now short on something: ${worse.join(', ')}.` : '') +
-        ' Undo from ⚙ More → Undo crafting.', worse.length > 0);
+        ' Undo from ☰ Toolkit → Undo crafting.', worse.length > 0);
     }, 900);
   }
 
@@ -7268,6 +7316,14 @@
       background: rgba(255, 255, 255, 0.15);
       margin: 4px 0;
     }
+    .gc-tools-menu { min-width: 220px; max-height: min(620px, calc(100vh - 24px)); }
+    .gc-menu-head { padding: 6px 12px 2px; font: 700 10.5px Montserrat, sans-serif; letter-spacing: 0.6px;
+      text-transform: uppercase; color: #ffd780; opacity: 0.8; }
+    /* Phones: names under the round buttons */
+    [data-gc-cap] { position: relative; overflow: visible !important; margin-bottom: 15px !important; }
+    [data-gc-cap]::after { content: attr(data-gc-cap); position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%);
+      font: 600 10.5px/1.1 Montserrat, sans-serif; color: rgba(236, 229, 216, 0.85); white-space: nowrap; pointer-events: none;
+      text-shadow: 0 1px 2px #000; }
     .gc-color-grid {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
@@ -7865,67 +7921,69 @@
     catch (e) { return false; }
   }
 
+  // ☰ Toolkit: every tool, grouped under small headings. Order sync stays
+  // here only (it rewrites the site's own order, so it shouldn't be one stray
+  // tap away on the row).
   function showToolsMenu(e) {
     closeMenu();
     const menu = document.createElement('div');
-    menu.className = 'gc-menu';
-
+    menu.className = 'gc-menu gc-tools-menu';
+    let group = null;
+    const head = (text) => { group = text; };
     const addItem = (label, handler, disabled) => {
+      if (group) {
+        if (menu.children.length) { const sep = document.createElement('div'); sep.className = 'gc-menu-sep'; menu.appendChild(sep); }
+        const h = document.createElement('div');
+        h.className = 'gc-menu-head';
+        h.textContent = group;
+        menu.appendChild(h);
+        group = null;
+      }
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.textContent = label;
       btn.disabled = !!disabled;
       btn.addEventListener('click', () => { closeMenu(); handler(); });
       menu.appendChild(btn);
     };
-    const addSep = () => {
-      const sep = document.createElement('div');
-      sep.className = 'gc-menu-sep';
-      menu.appendChild(sep);
-    };
 
-    const noSections = state.sections.length === 0;
+    head('Open');
+    if (materialsOpenable()) addItem('❖ Materials', () => window.__gcMaterials.toggle());
+    if (goalsOpenable()) addItem('🎯 Set Goals', () => window.__gcGoals.open());
+    if (rosterAvailable()) addItem('▤ Roster', openRoster);
+    if (S.sections) addItem('⇅ Priority by section', openPriority);
 
-    // Everyday actions live on the second button row. This menu keeps only
-    // the rare or risky ones: Sync rewrites the site's real order and Import
-    // replaces data, so neither should be one stray click away.
-    // NOTE: the Export/Import labels deliberately avoid "Export section data" —
-    // the roster script looks for that text to add its own menu entry, and
-    // Roster now has its own button on the row instead.
-    let any = false;
-    if (S.sections && S.orderSync) {
-      addItem('⇅ Sync order to planner', syncOrderToPlanner, noSections);
-      if (hasOrderBackup()) addItem('↶ Undo order sync', undoOrderSync);
-      any = true;
-    }
-    if (goalsAvailable()) {
-      if (any) addSep();
-      addItem('↶ Undo goal change', () => window.__gcGoals.undo(), !window.__gcGoals.canUndo());
-      any = true;
-    }
-    if (window.__gcCraft && typeof window.__gcCraft.undo === 'function') {
-      if (any && !goalsAvailable()) addSep();
-      addItem('↶ Undo crafting', () => window.__gcCraft.undo(), !window.__gcCraft.canUndo());
-      any = true;
-    }
+    head('View');
     if (S.sections) {
-      if (any) addSep();
-      addItem('⇅ Backup & restore', () => window.__gcToolkit && window.__gcToolkit.backup());
-      any = true;
+      const n = state.sections.length;
+      const shut = state.sections.filter(s => s.collapsed).length;
+      addItem('⊟ Collapse all sections', () => setAllCollapsed(true), !n || shut === n);
+      addItem('⊞ Expand all sections', () => setAllCollapsed(false), !n || shut === 0);
     }
-    addSep();
-    if (!S.sections) addItem('⇅ Backup & restore', () => window.__gcToolkit && window.__gcToolkit.backup());
-    addItem('⚙ Script Options', () => window.__gcToolkit && window.__gcToolkit.openOptions());
-    addSep();
+    addItem('⏸ Pause all cards', () => toggleAllPause(true));
+    addItem('▶ Resume all cards', () => toggleAllPause(false));
 
+    head('Sections');
+    if (S.sections) addItem('＋ Add a section', handleAddSection);
+    if (S.sections && S.orderSync) {
+      addItem('⇅ Sync order to planner', syncOrderToPlanner, state.sections.length === 0);
+      if (hasOrderBackup()) addItem('↶ Undo order sync', undoOrderSync);
+    }
+
+    head('Undo');
+    if (goalsAvailable()) addItem('↶ Undo goal change', () => window.__gcGoals.undo(), !window.__gcGoals.canUndo());
+    if (window.__gcCraft && typeof window.__gcCraft.undo === 'function') addItem('↶ Undo crafting', () => window.__gcCraft.undo(), !window.__gcCraft.canUndo());
+
+    head('Toolkit');
+    addItem('⚙ Script Options', () => window.__gcToolkit && window.__gcToolkit.openOptions());
+    addItem('⇩ Backup & restore', () => window.__gcToolkit && window.__gcToolkit.backup());
     if (S.sections) {
       const info = document.createElement('button');
+      info.type = 'button';
       info.textContent = `Profile: ${currentProfileKey === DEFAULT_PROFILE ? '(default)' : currentProfileKey}`;
       info.disabled = true;
       menu.appendChild(info);
-    } else if (menu.lastChild && menu.lastChild.className === 'gc-menu-sep') {
-      menu.lastChild.remove();
     }
-
     openMenu(menu, e);
   }
 
@@ -7970,26 +8028,28 @@
     return !!(window.__gcGoals && typeof window.__gcGoals.open === 'function');
   }
 
+  // Every Toolkit tool, once. The row shows the pinned ones; the ☰ Toolkit
+  // menu lists them all, pinned or not, so unpinning never hides a tool.
+  // `cap` is the short name under the round button on phones.
+  function goalsOpenable() { return goalsAvailable() && window.__gcGoals.showPane; }
+  function materialsOpenable() { return !!(window.__gcMaterials && typeof window.__gcMaterials.toggle === 'function'); }
   function rowActions() {
     const a = [];
-    if (S.sections && S.rowAddSection) a.push({ key: 'add', label: '＋ Section', glyph: '＋', title: 'Add section', run: handleAddSection });
-    if (S.rowPauseAll) {
-      a.push({ key: 'pauseall',  label: '⏸ Pause All',  glyph: '⏸', title: 'Pause all items',  run: () => toggleAllPause(true) });
-      a.push({ key: 'resumeall', label: '▶ Resume All', glyph: '▶', title: 'Resume all items', run: () => toggleAllPause(false) });
+    if (S.sections && S.rowAddSection) a.push({ key: 'add', label: '＋ Section', glyph: '＋', cap: '+ Section', title: 'Add a section', run: handleAddSection });
+    if (materialsOpenable() && window.__gcMaterials.showButton) a.push({ key: 'materials', label: '❖ Materials', glyph: '❖', cap: 'Materials', title: 'Materials (Alt+M)', run: () => window.__gcMaterials.toggle() });
+    if (goalsOpenable() && S.rowGoals) a.push({ key: 'setgoals', label: '🎯 Set Goals', glyph: '🎯', cap: 'Goals', title: 'Set goals on active characters/weapons', run: () => window.__gcGoals.open() });
+    if (rosterAvailable() && window.__gcRoster.showButton !== false) a.push({ key: 'roster', label: '▤ Roster', glyph: '▤', cap: 'Roster', title: 'Roster tables (Alt+R)', run: openRoster });
+    if (S.sections && S.pinPriority) a.push({ key: 'priority', label: '⇅ Priority', glyph: '⇅', cap: 'Priority', title: 'Priority by section: drag cards between sections', run: openPriority });
+    if (S.pinPauseAll) {
+      a.push({ key: 'pauseall',  label: '⏸ Pause all',  glyph: '⏸', cap: 'Pause all', title: 'Pause all cards',  run: () => toggleAllPause(true) });
+      a.push({ key: 'resumeall', label: '▶ Resume all', glyph: '▶', cap: 'Resume all', title: 'Resume all cards', run: () => toggleAllPause(false) });
     }
-    if (S.sections && S.rowCollapse) {
-      a.push({ key: 'collapse', label: '⊟ Collapse', glyph: '⊟', title: 'Collapse all sections', run: () => setAllCollapsed(true) });
-      a.push({ key: 'expand',   label: '⊞ Expand',   glyph: '⊞', title: 'Expand all sections',   run: () => setAllCollapsed(false) });
+    if (S.sections && S.pinCollapse) {
+      a.push({ key: 'collapse', label: '⊟ Collapse all', glyph: '⊟', cap: 'Collapse', title: 'Collapse all sections', run: () => setAllCollapsed(true) });
+      a.push({ key: 'expand',   label: '⊞ Expand all',   glyph: '⊞', cap: 'Expand', title: 'Expand all sections',   run: () => setAllCollapsed(false) });
     }
-    if (S.sections && S.rowPriority) a.push({ key: 'priority', label: '⇅ Priority', glyph: '⇅', title: 'Priority by section: drag cards between sections', run: openPriority });
-    if (goalsAvailable()) {
-      if (window.__gcGoals.showPane) a.push({ key: 'setgoals', label: '🎯 Set Goals', glyph: '🎯', title: 'Set goals on active characters/weapons', run: () => window.__gcGoals.open() });
-    }
-    if (rosterAvailable() && window.__gcRoster.showButton !== false) a.push({ key: 'roster', label: '▤ Roster', glyph: '▤', title: 'Roster tables', run: openRoster });
-    if (window.__gcMaterials && window.__gcMaterials.showButton) a.push({ key: 'materials', label: '❖ Materials', glyph: '❖', title: 'Materials (Alt+M)', run: () => window.__gcMaterials.toggle() });
-    // `tools` keeps data-gc-tools-btn / data-gc-tools-icon-btn. The menu holds
-    // section tools and Undo goal change, so it shows when either exists.
-    if (S.sections || goalsAvailable()) a.push({ key: 'tools', label: '⚙ More', glyph: '⚙', title: 'More tools', run: (e) => showToolsMenu(e) });
+    // `tools` keeps data-gc-tools-btn / data-gc-tools-icon-btn.
+    a.push({ key: 'tools', label: '☰ Toolkit', glyph: '☰', cap: 'Toolkit', title: 'Every Toolkit tool', run: (e) => showToolsMenu(e) });
     return a;
   }
 
@@ -8019,6 +8079,8 @@
     const btn = cloneButtonFrom(proto, ['BigIconButton_inner', 'BigIconButton_image', 'BigIconButton_border'], null);
     btn.setAttribute(action.key === 'tools' ? 'data-gc-tools-icon-btn' : `data-gc-${action.key}-icon-btn`, 'true');
     btn.title = action.title;
+    btn.setAttribute('aria-label', action.title);
+    if (S.rowCaptions && action.cap) btn.setAttribute('data-gc-cap', action.cap);
     btn.style.flexShrink = '0';
     const img = btn.querySelector('[class*="BigIconButton_image"]');
     if (img) {
@@ -8058,7 +8120,25 @@
     for (const l of labels) l.style.fontSize = fs + 'px';
   }
 
+  // Phones: a short name under each of the site's round buttons, from the
+  // button's own (translated) tooltip. English names are shortened; other
+  // languages get the tooltip when it's short enough to fit.
+  const SITE_CAPS = { 'Add Character': '+ Character', 'Add Weapon': '+ Weapon', 'Manage Inventory': 'Inventory',
+    'Manage Priority': 'Priority', 'Options': 'Options' };
+  function captionSiteIcons() {
+    if (!S.rowCaptions) return;
+    const siteButtons = document.querySelector('[class*="Farm_buttons"]:not([data-gc-row2])');
+    if (!siteButtons) return;
+    for (const b of siteButtons.querySelectorAll('[class*="BigIconButton_button"]')) {
+      if (b.hasAttribute('data-gc-cap')) continue;
+      const t = (b.title || '').trim();
+      const cap = SITE_CAPS[t] || (t && t.length <= 12 ? t : '');
+      if (cap) b.setAttribute('data-gc-cap', cap);
+    }
+  }
+
   function ensureButtonRows() {
+    captionSiteIcons();
     if (!S.row) { document.querySelectorAll('[data-gc-row2]').forEach(el => el.remove()); return; }
     const siteButtons = document.querySelector('[class*="Farm_buttons"]:not([data-gc-row2])');
     if (!siteButtons) return;
@@ -8111,6 +8191,37 @@
   // Re-check periodically: React can re-render the site's buttons without
   // touching the item list, and the window can be resized. Cheap and idempotent.
   CLOCK.every(1500, ensureButtonRows, { onChange: true });
+
+  // ---------- Manage Priority -> Priority by section ----------
+  // The site's button is found by its own translated label, so this works in
+  // any language and does nothing if the site renames it. If our window can't
+  // open (its safety checks fail), the site's own window opens instead.
+  let sitePrioBypass = false;
+  const sitePrioLabel = () => String(SITE.strings('general')['Manage Priority'] || 'Manage Priority').trim();
+  function isSitePrioButton(b) {
+    if (!b || b.closest('[data-gc-row2]') || !b.closest('[class*="Farm_buttons"]')) return false;
+    const lab = b.querySelector('[class*="RectButton_label"]');
+    const txt = ((lab && lab.textContent) || b.title || '').trim();
+    return txt === sitePrioLabel();
+  }
+  function openSitePriority() {
+    const all = [...document.querySelectorAll('[class*="Farm_buttons"]:not([data-gc-row2]) button')].filter(isSitePrioButton);
+    const b = all.find(x => x.getBoundingClientRect().width > 0) || all[0];
+    if (!b) { notifyBad('Couldn’t find the site’s Manage Priority button.'); return; }
+    sitePrioBypass = true;
+    try { b.click(); } finally { sitePrioBypass = false; }
+  }
+  if (S.sections && S.priorityTakeover) {
+    document.addEventListener('click', async (e) => {
+      if (sitePrioBypass) return;
+      const b = e.target.closest && e.target.closest('button');
+      if (!isSitePrioButton(b)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      await openPriority();
+      if (!prio) openSitePriority();
+    }, true);
+  }
 
   // ---------- Per-item badge ----------
   // A round button on the card's name bar (right side, beside pause) with
@@ -8834,6 +8945,11 @@
     const win = pel('div', 'gcp-win');
     const head = pel('div', 'gcp-head', '⇅ Priority');
     head.appendChild(pel('small', '', '· drag cards between sections, drag ⠿ to move a section'));
+    const siteLink = pel('button', 'gcp-site', 'Site’s Manage Priority ↗');
+    siteLink.type = 'button';
+    siteLink.title = 'Close this and open the site’s own Manage Priority window';
+    siteLink.addEventListener('click', async () => { await closePriority(false); if (!prio) openSitePriority(); });
+    head.appendChild(siteLink);
     const note = pel('div', 'gcp-note', mixed ? 'Your planner’s order currently mixes sections. Saving puts it in the order shown here.' : '');
     if (!mixed) note.style.display = 'none';
     const body = pel('div', 'gcp-body');
@@ -9100,6 +9216,9 @@
     .gcp-head { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px; flex: none; font: 800 17px Montserrat, sans-serif; text-shadow: 0 1px 2px #000;
       background: linear-gradient(160deg, rgba(105,84,83,0.565) 0%, rgba(161,112,78,0.565) 39%, rgba(228,171,82,0.565) 100%); }
     .gcp-head small { font: 600 12px Montserrat, sans-serif; opacity: 0.85; }
+    .gcp-site { margin-left: auto; align-self: center; flex: none; font: 600 12px Montserrat, sans-serif; color: #ece5d8; opacity: 0.8;
+      background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.25); border-radius: 12px; padding: 3px 10px; cursor: pointer; text-shadow: none; }
+    .gcp-site:hover { opacity: 1; }
     .gcp-note { padding: 7px 14px; font: 600 12px Montserrat, sans-serif; color: #ffb86b; background: rgba(255,184,107,0.1); flex: none; }
     .gcp-body { overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
     .gcp-box { border: 1.5px solid var(--c); border-radius: 7px; background: color-mix(in srgb, var(--c) 8%, rgb(30,34,49)); }
