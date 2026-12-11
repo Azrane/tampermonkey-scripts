@@ -959,7 +959,7 @@
     if (document.querySelector('.gcb-root')) return;
     const root = document.createElement('div');
     root.className = 'gcb-root';
-    const stamp = new Date().toISOString().slice(0, 10);
+    const d0 = new Date(), stamp = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, '0')}-${String(d0.getDate()).padStart(2, '0')}`;
     root.innerHTML = `<div class="gcb-win" role="dialog" aria-modal="true">
       <div class="gcb-head">Backup &amp; restore<button type="button" class="gcb-x" title="Close (Esc)">✕</button></div>
       <div class="gcb-body">
