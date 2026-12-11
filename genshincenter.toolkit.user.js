@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.17.0
+// @version      1.18.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.17.0';
+  const VERSION = '1.18.0';
 
   // ============================================================
   // 1. Settings
@@ -45,7 +45,14 @@
       { key: 'orderSync', label: 'Order sync tools', def: true, parent: 'sections',
         info: '"Sync order to planner" / "Undo order sync" in the ☰ Toolkit menu: rewrites the site’s own card order to match your sections.' },
       { key: 'priorityTakeover', label: 'Manage Priority opens Priority by section', def: true, parent: 'sections',
-        info: 'The site’s Manage Priority button opens the Toolkit’s version, which also moves cards between sections. Its window has a link to the site’s original.' }
+        info: 'The site’s Manage Priority button opens the Toolkit’s version, which also moves cards between sections. Its window has a link to the site’s original.' },
+      { key: 'secDotBtn', label: 'Section button on each card', def: true, parent: 'sections',
+        info: 'A round button in the section’s colour on each card’s name bar: tap it to move the card to another section.' },
+      { key: 'secPortraits', label: 'Portraits on collapsed sections', def: true, parent: 'sections',
+        info: 'A folded section shows small pictures of the cards inside it.' },
+      { key: 'secStyle', label: 'Section look', def: 'tinted', parent: 'sections',
+        choices: [['tinted', 'Tinted'], ['outline', 'Outline only']],
+        info: '“Tinted” shades the box in the section’s colour; “Outline only” keeps just the coloured frame.' }
     ]},
     { title: 'Second button row', options: [
       { key: 'row', label: 'Second button row', def: true,
@@ -60,6 +67,8 @@
         info: 'A window with a box per section: drag cards between boxes to change their section and priority together, and drag sections to reorder them.' },
       { key: 'pinPauseAll', label: '⏸ Pause all / ▶ Resume all buttons', def: false, parent: 'row' },
       { key: 'pinCollapse', label: '⊟ Collapse all / ⊞ Expand all buttons', def: false, parent: ['row', 'sections'] },
+      { key: 'rowMissing', label: '◌ Missing button', def: false, parent: 'row',
+        info: 'Needs the separate “Missing Characters & Weapons” script.' },
       { key: 'rowCaptions', label: 'Labels under the round buttons on phones', def: true,
         info: 'On narrow screens the buttons are round icons. This adds a short name under each one, the site’s included.' }
     ]},
@@ -76,7 +85,10 @@
       { key: 'panelCollapse', label: 'Collapsible Summary / Schedule', def: true,
         info: 'Click a Summary or Schedule heading to fold it away. Remembered between visits.' },
       { key: 'ar60', label: 'Adventure Rank 60', def: false,
-        info: 'At AR 60, a ley line’s 100 Adventure EXP becomes 1,000 Mora. "Add mora leyline amount" then adds 61,000 instead of 60,000.' }
+        info: 'At AR 60, a ley line’s 100 Adventure EXP becomes 1,000 Mora. "Add mora leyline amount" then adds 61,000 instead of 60,000.' },
+      { key: 'toastPos', label: 'Messages appear at the', def: 'bottom',
+        choices: [['bottom', 'Bottom'], ['top', 'Top']],
+        info: 'Where the Toolkit’s short messages (“Saved”, “Undo”…) pop up. Top keeps them clear of ad bars on phones.' }
     ]},
     { title: 'Roster tables', options: [
       { key: 'roster', label: 'Roster tables', def: true,
@@ -89,7 +101,9 @@
       { key: 'rosterRowActions', label: '✎ Edit / ⇧ Ascend / ⏸ buttons in rows', def: true, parent: 'roster' },
       { key: 'rosterMatFilter', label: 'Material filter', def: true, parent: 'roster' },
       { key: 'rosterPanelView', label: '▦ Open as panels', def: true, parent: 'roster',
-        info: 'Shows the filtered rows as real planner cards in a pop-up.' }
+        info: 'Shows the filtered rows as real planner cards in a pop-up.' },
+      { key: 'rosterBoost', label: 'Constellation talent boosts', def: true, parent: 'roster',
+        info: 'Talents raised +3 by constellations show their boosted level, in blue like the site’s cards. Off: the base level.' }
     ]},
     { title: 'Materials window', options: [
       { key: 'materials', label: 'Materials window', def: true,
@@ -106,12 +120,20 @@
       { key: 'matResinArtifacts', label: 'Artifact domains in the Resin Plan', def: false, parent: ['materials', 'matResin'],
         info: 'Unfinished Artifact Goals share whatever resin is left over each day.' },
       { key: 'matTips', label: 'Material tooltips', def: true, parent: 'materials', migrate: 'rosterWeeklyTips',
-        info: 'Hovering a tile shows the site’s own material tooltip.' }
+        info: 'Hovering a tile shows the site’s own material tooltip.' },
+      { key: 'matShortLine', label: 'Shortfall under each tile', def: true, parent: 'materials',
+        info: 'A red −N under every tile you’re short on.' },
+      { key: 'matDayChips', label: 'Day filter chips', def: true, parent: 'materials',
+        info: 'M/T, T/F, W/S chips on the talent and weapon tabs that show only what’s farmable on those days.' }
     ]},
     { title: 'Artifact Goals', options: [
       { key: 'artifacts', label: 'Artifact Goals', def: true,
         info: 'Named artifact builds per character (sets, main stats, substats), shown under each character card.' },
       { key: 'artCardChecks', label: 'Tick pieces done on the card', def: true, parent: 'artifacts' }
+    ]},
+    { title: 'Missing list', options: [
+      { key: 'missingSiteButton', label: 'Missing button beside Add Weapon', def: true,
+        info: 'The site’s own button row, on wide screens. Missing is also in the ☰ Toolkit menu.' }
     ]},
     { title: 'Goal Presets', options: [
       { key: 'goalsPane', label: '🎯 Set Goals button', def: true, migrate: 'goalsMax',
@@ -190,7 +212,8 @@
     t.className = 'gct-toast' + (bad ? ' bad' : '');
     t.textContent = msg;
     t.title = 'Click to dismiss';
-    t.style.bottom = `${bottomReserve() + 24}px`;
+    if (ON.toastPos === 'top') t.style.top = '12px';
+    else t.style.bottom = `${bottomReserve() + 24}px`;
     t.addEventListener('click', () => t.remove());
     if (action) {
       const a = document.createElement('button');
@@ -457,7 +480,20 @@
       background: linear-gradient(160deg, rgba(40,44,62,0.95) 0%, rgba(120,90,60,0.45) 100%); }
     .gco-head h2 { font-size: 22px; font-weight: 800; color: #ece5d8; }
     .gco-head small { font-size: 12px; color: rgba(236,229,216,0.5); }
-    .gco-x { margin-left: auto; background: none; border: none; font-size: 20px; color: rgba(236,229,216,0.6); cursor: pointer; }
+    .gco-search { margin-left: auto; align-self: center; width: 200px; font: 600 13px Montserrat, sans-serif; padding: 6px 10px;
+      border-radius: 14px; border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.3); color: #ece5d8; outline: none; }
+    .gco-search:focus { border-color: #38a6c2; }
+    .gco-empty { padding: 20px 4px; color: rgba(236,229,216,0.6); font-size: 14px; }
+    .gco-help { padding: 10px 14px 12px; }
+    .gco-fine { margin-top: 8px !important; font-size: 12px; color: rgba(236,229,216,0.55); line-height: 1.4; }
+    .gco-check { display: flex; gap: 10px; padding: 5px 0; font-size: 13px; color: #ddd; }
+    .gco-check b { width: 16px; color: #8de3a6; }
+    .gco-check.bad b, .gco-check.bad { color: #ffb86b; }
+    .gco-check small { display: block; font-size: 11.5px; color: rgba(236,229,216,0.5); }
+    .gco-new { font-size: 13px; color: #ddd; margin-bottom: 6px; }
+    .gco-new b { color: #ffd780; }
+    .gco-new ul { margin: 4px 0 0 18px; padding: 0; line-height: 1.5; }
+    .gco-x { margin-left: 10px; background: none; border: none; font-size: 20px; color: rgba(236,229,216,0.6); cursor: pointer; }
     .gco-x:hover { color: #ece5d8; }
     .gco-body { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 0; }
     .gco-nav { border-right: 1px solid rgba(255,255,255,0.07); padding: 10px 8px; display: flex; flex-direction: column; gap: 3px;
@@ -509,6 +545,9 @@
     .gco-btn.save:disabled { opacity: 0.4; cursor: default; }
     @media (max-width: 640px) {
       .gco-win { width: calc(100vw - 16px); }
+      .gco-head { flex-wrap: wrap; }
+      .gco-search { order: 3; width: 100%; margin: 6px 0 0; }
+      .gco-x { margin-left: auto; }
       .gco-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       .gco-nav { flex-direction: row; overflow-x: auto; border-right: none; border-bottom: 1px solid rgba(255,255,255,0.07);
         padding: 6px; scrollbar-width: none; }
@@ -538,25 +577,25 @@
   const PANEL_PAGES = [
     { id: 'planner', icon: '▦', title: 'Planner page', features: [
       { key: 'sections', title: 'Sections', desc: 'Group your cards into named, coloured sections you can collapse and reorder.',
-        rows: ['orderSync', 'priorityTakeover'] },
+        rows: ['orderSync', 'priorityTakeover', 'secDotBtn', 'secPortraits', 'secStyle'] },
       { key: 'row', title: 'Second button row', desc: 'The buttons you pin, then ☰ Toolkit: a menu with every Toolkit tool, pinned or not.',
-        chips: { head: 'Pinned to the row', keys: ['rowAddSection', 'rowMaterials', 'rowGoals', 'rowRoster', 'pinPriority', 'pinPauseAll', 'pinCollapse'] },
+        chips: { head: 'Pinned to the row', keys: ['rowAddSection', 'rowMaterials', 'rowGoals', 'rowRoster', 'pinPriority', 'pinPauseAll', 'pinCollapse', 'rowMissing'] },
         rowsAfter: ['rowCaptions'],
         note: 'When the row is off, the Roster and Materials buttons move to the site’s own row.' },
       { key: null, title: 'Cards', desc: 'Changes to the planner’s own character and weapon cards.',
         rows: ['trashConfirm'] },
-      { key: null, title: 'Inventory boxes & sidebar', desc: 'Small conveniences in the site’s inventory dialogs and sidebar.',
-        rows: ['wheel', ['wheelHover'], 'panelCollapse', 'ar60'] }
+      { key: null, title: 'Inventory, sidebar and messages', desc: 'Small conveniences in the site’s inventory dialogs and sidebar.',
+        rows: ['wheel', ['wheelHover'], 'panelCollapse', 'ar60', 'toastPos'] }
     ]},
     { id: 'roster', icon: '▤', title: 'Roster', features: [
       { key: 'roster', title: 'Roster tables', desc: 'Every character and weapon on the planner in sortable, filterable tables.',
-        rows: ['rosterHotkey', 'rosterDefaultTab', 'rosterActiveOnly', 'rosterRowActions', 'rosterMatFilter', 'rosterPanelView'] }
+        rows: ['rosterHotkey', 'rosterDefaultTab', 'rosterActiveOnly', 'rosterRowActions', 'rosterMatFilter', 'rosterPanelView', 'rosterBoost'] }
     ]},
     { id: 'materials', icon: '❖', title: 'Materials', features: [
       { key: 'materials', title: 'Materials window', desc: 'Every material family your active entries need, plus the 7-day Resin Plan.',
         rows: ['materialsHotkey'],
         chips: { head: 'Tabs', keys: ['matWeekly', 'matTalent', 'matWeapon', 'matEnemy', 'matGems', 'matLocal', 'matResin'] },
-        rowsAfter: ['matTips', 'matResinArtifacts'] }
+        rowsAfter: ['matTips', 'matShortLine', 'matDayChips', 'matResinArtifacts'] }
     ]},
     { id: 'goals', icon: '🎯', title: 'Goals & artifacts', features: [
       { key: 'goalsPane', title: 'Set Goals', desc: 'Set goals on active characters/weapons or one section: a custom target, the next step, or max. Nothing is set below where it is now.' },
@@ -564,12 +603,17 @@
       { key: 'artifacts', title: 'Artifact Goals', desc: 'Named artifact builds per character (sets, main stats, substats) under each character card.',
         rows: ['artCardChecks'] }
     ]},
-    { id: 'backup', icon: '⇩', title: 'Backup & restore', custom: 'backup', features: [] }
+    { id: 'missing', icon: '◌', title: 'Missing list', custom: 'missing', when: () => !!window.__gcMissing, features: [
+      { key: null, title: 'Missing characters & weapons', desc: 'From the separate Missing script: lists what has no card in your planner.',
+        rows: ['missingSiteButton'] }
+    ]},
+    { id: 'backup', icon: '⇩', title: 'Backup & restore', custom: 'backup', features: [] },
+    { id: 'help', icon: '?', title: 'Help & about', custom: 'help', features: [] }
   ];
   // Short chip labels; the full label stays in the tooltip.
   const CHIP_LABELS = {
     rowAddSection: '＋ Section', pinPauseAll: '⏸ Pause / ▶ Resume all', pinCollapse: '⊟ Collapse / ⊞ Expand all',
-    rowGoals: '🎯 Set Goals', rowRoster: '▤ Roster', rowMaterials: '❖ Materials', pinPriority: '⇅ Priority',
+    rowGoals: '🎯 Set Goals', rowRoster: '▤ Roster', rowMissing: '◌ Missing', rowMaterials: '❖ Materials', pinPriority: '⇅ Priority',
     matWeekly: 'Weekly bosses', matTalent: 'Talent books', matWeapon: 'Weapon materials', matEnemy: 'Enemy drops',
     matGems: 'Gems', matLocal: 'Local specialties', matResin: 'Resin Plan'
   };
@@ -579,21 +623,24 @@
   function renderPanel() {
     if (!panel) return;
     const { draft } = panel;
-    const page = PANEL_PAGES.find(p => p.id === panel.page) || PANEL_PAGES[0];
+    const page = visiblePages().find(p => p.id === panel.page) || PANEL_PAGES[0];
     const keepScroll = panel.pane.scrollTop;
     const set = (k, v) => { draft[k] = v; renderPanel(); };
 
     // Side menu
+    const q = (panel.query || '').trim().toLowerCase();
     panel.nav.innerHTML = '';
-    for (const p of PANEL_PAGES) {
+    for (const p of visiblePages()) {
       const b = document.createElement('button');
       b.type = 'button';
-      if (p === page) b.className = 'on';
+      if (p === page && !q) b.className = 'on';
       const masters = p.features.map(f => f.key).filter(Boolean);
       const on = masters.some(k => draft[k] === true);
       b.innerHTML = `<span class="ic">${p.icon}</span><span class="nm">${p.title}</span>${p.custom ? '' : `<span class="dot${on ? '' : ' off'}"></span>`}`;
       b.addEventListener('click', () => {
         panel.page = p.id;
+        panel.query = '';
+        if (panel.search) panel.search.value = '';
         try { localStorage.setItem(PANEL_PAGE_KEY, p.id); } catch (e) { /* ignore */ }
         panel.pane.scrollTop = 0;
         renderPanel();
@@ -666,8 +713,31 @@
         else into.appendChild(row(it, false));
       }
     };
-    if (page.custom === 'backup') renderBackupPage(pane);
-    for (const f of page.features) {
+    if (q) {
+      // Search: every matching setting, grouped by the page it lives on.
+      const hits = ALL_OPTIONS.filter(o => `${o.label} ${o.info || ''}`.toLowerCase().includes(q));
+      let shown = 0;
+      for (const p of visiblePages()) {
+        const keys = pageKeys(p).filter(k => hits.some(o => o.key === k));
+        if (!keys.length) continue;
+        const card = document.createElement('div');
+        card.className = 'gco-feature';
+        card.innerHTML = '<div class="gco-master"><div class="txt"><h3></h3></div></div><div class="gco-subs"></div>';
+        card.querySelector('h3').textContent = `${p.icon} ${p.title}`;
+        for (const k of keys) card.querySelector('.gco-subs').appendChild(row(k, false));
+        pane.appendChild(card);
+        shown += keys.length;
+      }
+      if (!shown) {
+        const n = document.createElement('p');
+        n.className = 'gco-empty';
+        n.textContent = `No settings match “${panel.query.trim()}”.`;
+        pane.appendChild(n);
+      }
+    }
+    if (!q && page.custom === 'backup') renderBackupPage(pane);
+    if (!q && page.custom === 'help') renderHelpPage(pane);
+    for (const f of (q ? [] : page.features)) {
       const card = document.createElement('div');
       card.className = 'gco-feature';
       const head = document.createElement('div');
@@ -726,6 +796,7 @@
       }
       pane.appendChild(card);
     }
+    if (!q && page.custom === 'missing') renderMissingExtra(pane);
     pane.scrollTop = keepScroll;
 
     // Footer
@@ -734,6 +805,104 @@
       ? `<b>${changed} change${changed === 1 ? '' : 's'}</b> · apply after the page reloads`
       : 'No changes';
     panel.save.disabled = !changed;
+    panel.reset.style.visibility = (!q && pageKeys(page).length) ? '' : 'hidden';
+  }
+
+  const visiblePages = () => PANEL_PAGES.filter(p => !p.when || p.when());
+  // Every setting shown on a page.
+  function pageKeys(p) {
+    const flat = (l) => (l || []).flatMap(x => (Array.isArray(x) ? x : [x]));
+    return [...new Set(p.features.flatMap(f => [f.key, ...flat(f.rows), ...(f.chips ? f.chips.keys : []), ...flat(f.rowsAfter)]).filter(Boolean))];
+  }
+
+  // "Help & about": version, what changed, the site check in plain words,
+  // and a ready-made problem report for GitHub.
+  const REPO = 'https://github.com/Azrane/tampermonkey-scripts';
+  const WHATS_NEW = [
+    ['1.18.0', ['Search box and “Reset this page” in Script Options', 'Help & about page with a site check and problem report',
+      'New switches: section button, collapsed portraits, section look, Roster blue boosts, Materials shortfall line and day chips, message position',
+      'Missing list: in the ☰ Toolkit menu (works on phones), with its own settings page']],
+    ['1.17.0', ['☰ Toolkit menu with every tool; pin the ones you want on the row', 'Names under the round buttons on phones',
+      'Manage Priority opens Priority by section', 'More room between ⏻ and 🗑 on cards', 'Backup & restore moved into Script Options']]
+  ];
+  function problemReport() {
+    const h = SITE.check();
+    const lines = [`Toolkit ${VERSION}`, window.__gcMissing && window.__gcMissing.version ? `Missing script ${window.__gcMissing.version}` : null,
+      `Page language: ${document.documentElement.lang || '?'}`, `Screen: ${window.innerWidth}×${window.innerHeight}`, '', 'Site check:',
+      ...h.results.map(r => `- ${r.what}: ${r.ok === null ? 'n/a' : r.ok ? 'ok' : 'PROBLEM'}`)].filter(x => x !== null);
+    return lines.join('\n');
+  }
+  function renderHelpPage(pane) {
+    const h = SITE.check();
+    const box = (title, desc) => {
+      const c = document.createElement('div');
+      c.className = 'gco-feature';
+      c.innerHTML = '<div class="gco-master"><div class="txt"><h3></h3><p></p></div></div><div class="gco-subs gco-help"></div>';
+      c.querySelector('h3').textContent = title;
+      c.querySelector('p').textContent = desc;
+      pane.appendChild(c);
+      return c.querySelector('.gco-help');
+    };
+    const about = box(`Genshin Center Toolkit v${VERSION}`, 'Adds sections, a Roster, a Materials window with a Resin Plan, Set Goals, Artifact Goals and more to the planner. Every part can be switched off on these pages.');
+    about.innerHTML = `<div class="gcb-row">
+      <button type="button" class="gcb-btn" data-h="report">⚑ Report a problem</button>
+      <button type="button" class="gcb-btn" data-h="copy">⧉ Copy details</button>
+      <button type="button" class="gcb-btn" data-h="home">↗ Install page</button></div>
+      <p class="gco-fine">Report a problem opens GitHub with your Toolkit version and the site check filled in. Nothing else about you or your planner is included.</p>`;
+    about.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-h]');
+      if (!b) return;
+      const act = b.getAttribute('data-h');
+      if (act === 'report') {
+        const body = `What happened:\n\n\nWhat you expected:\n\n\n---\n${problemReport()}`;
+        window.open(`${REPO}/issues/new?title=${encodeURIComponent('Toolkit: ')}&body=${encodeURIComponent(body)}`, '_blank', 'noopener');
+      } else if (act === 'copy') {
+        try { await navigator.clipboard.writeText(problemReport()); notify('Details copied.'); }
+        catch (e2) { notifyBad('Your browser didn’t allow copying.'); }
+      } else if (act === 'home') {
+        window.open(`${REPO}#readme`, '_blank', 'noopener');
+      }
+    });
+    const bad = h.results.filter(r => r.ok === false).length;
+    const chk = box('Site check', bad ? `${bad} part${bad === 1 ? '' : 's'} of Genshin Center couldn’t be read. The features listed may not work until the Toolkit is updated.`
+      : 'The Toolkit can read everything it needs from Genshin Center.');
+    chk.innerHTML = h.results.map(r => `<div class="gco-check ${r.ok === false ? 'bad' : ''}"><b>${r.ok === null ? '–' : r.ok ? '✓' : '✗'}</b>
+      <span>${escapeHtml(r.what)}<small>${escapeHtml(r.affects)}</small></span></div>`).join('');
+    const nw = box('What’s new', 'Changes in the last two versions.');
+    nw.innerHTML = WHATS_NEW.map(([v, items]) => `<div class="gco-new"><b>${v}</b><ul>${items.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul></div>`).join('');
+    const rs = box('Reset everything', 'Puts every switch on every page back to its default. Nothing changes until you press Save & reload.');
+    rs.innerHTML = '<div class="gcb-row"><button type="button" class="gcb-btn">Reset all settings</button></div>';
+    rs.querySelector('button').addEventListener('click', () => {
+      for (const o of ALL_OPTIONS) panel.draft[o.key] = o.def;
+      renderPanel();
+      notify('All settings reset. Press Save & reload to keep it, or Cancel.');
+    });
+  }
+  // Missing page: what's hidden, and a way to bring it all back.
+  function renderMissingExtra(pane) {
+    const m = window.__gcMissing;
+    if (!m) return;
+    const c = document.createElement('div');
+    c.className = 'gco-feature';
+    const n = typeof m.hiddenCounts === 'function' ? m.hiddenCounts() : null;
+    c.innerHTML = `<div class="gco-master"><div class="txt"><h3>Hidden items</h3><p></p></div></div>
+      <div class="gco-subs gco-help"><div class="gcb-row"><button type="button" class="gcb-btn" data-m="open">◌ Open the Missing list</button>
+      <button type="button" class="gcb-btn" data-m="unhide">Unhide everything</button></div></div>`;
+    c.querySelector('p').textContent = n ? `${n.c} character${n.c === 1 ? '' : 's'} and ${n.w} weapon${n.w === 1 ? '' : 's'} hidden from the list.`
+      : 'Update the Missing script to see what’s hidden here.';
+    const un = c.querySelector('[data-m="unhide"]');
+    if (!n || !(n.c + n.w) || typeof m.unhideAll !== 'function') un.disabled = true;
+    c.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-m]');
+      if (!b || b.disabled) return;
+      if (b.getAttribute('data-m') === 'open') { closePanel(); m.open(); return; }
+      if (await askConfirm({ title: 'Unhide everything?', body: 'Every hidden character and weapon goes back on the Missing list.', ok: 'Unhide' })) {
+        m.unhideAll();
+        renderPanel();
+        notify('Everything is back on the Missing list.');
+      }
+    });
+    pane.appendChild(c);
   }
 
   // The site's ad bars are fixed to the bottom at z-index 99999 and would
@@ -774,10 +943,11 @@
     win.className = 'gco-win';
     win.innerHTML = `
       <div class="gco-head"><h2>Script Options</h2><small>Toolkit v${VERSION}</small>
+        <input type="search" class="gco-search" placeholder="Search settings" aria-label="Search settings">
         <button type="button" class="gco-x" title="Close (Esc)">✕</button></div>
       <div class="gco-body"><nav class="gco-nav"></nav><div class="gco-pane"></div></div>
       <div class="gco-foot">
-        <button type="button" class="gco-btn ghost gco-reset">Reset to defaults</button>
+        <button type="button" class="gco-btn ghost gco-reset">Reset this page</button>
         <span class="gco-note"></span>
         <button type="button" class="gco-btn ghost gco-cancel">Cancel</button>
         <button type="button" class="gco-btn save gco-save">Save &amp; reload</button>
@@ -791,14 +961,17 @@
     panel = {
       root, nav: win.querySelector('.gco-nav'), pane: win.querySelector('.gco-pane'),
       note: win.querySelector('.gco-note'), save: win.querySelector('.gco-save'),
+      reset: win.querySelector('.gco-reset'), search: win.querySelector('.gco-search'), query: '',
       draft: Object.assign({}, SETTINGS), page
     };
     win.querySelector('.gco-x').addEventListener('click', closePanel);
     win.querySelector('.gco-cancel').addEventListener('click', closePanel);
     win.querySelector('.gco-reset').addEventListener('click', () => {
-      for (const o of ALL_OPTIONS) panel.draft[o.key] = o.def;
+      const page = visiblePages().find(p => p.id === panel.page) || PANEL_PAGES[0];
+      for (const k of pageKeys(page)) panel.draft[k] = OPT[k].def;
       renderPanel();
     });
+    panel.search.addEventListener('input', () => { panel.query = panel.search.value; panel.pane.scrollTop = 0; renderPanel(); });
     panel.save.addEventListener('click', () => {
       const changed = ALL_OPTIONS.some(o => panel.draft[o.key] !== SETTINGS[o.key]);
       if (!changed) return;
@@ -3275,7 +3448,7 @@
   }
   function talentCell(t) {
     if (!t || t.current === null) return '—';
-    const b = t.boost || 0;
+    const b = S.rosterBoost ? (t.boost || 0) : 0;
     const v = (n) => (b ? `<span class="gcr-boost">${n + b}</span>` : String(n));
     if (t.target === null || t.target === t.current) return v(t.current);
     return `${v(t.current)}<span class="gcr-arrowto">→</span>${v(t.target)}`;
@@ -4113,6 +4286,7 @@
            `<div class="gcr-wimg"${bg}><div style="background-image:url('/images/mats/${escapeHtml(r.img || '')}.png')"></div>${craft}</div></div>`;
     if (!(opts && opts.shortLine)) return tile;
     // The shortfall under its own tile (an empty slot keeps tiles aligned).
+    if (!S.matShortLine) return `<div class="gcr-wcol">${tile}</div>`;
     return `<div class="gcr-wcol">${tile}<span class="gcr-wneed">${r.short > 0 ? `−${r.short}` : ''}</span></div>`;
   }
 
@@ -5250,7 +5424,7 @@
       only.textContent = 'Only shortfalls';
       only.addEventListener('click', () => { matShortfallsOnly = !matShortfallsOnly; renderMaterials(); });
       const chips = [only];
-      if (tab.days) {
+      if (tab.days && S.matDayChips) {
         const wd = serverWeekday();
         for (const [d, label] of [[1, 'Mon/Thu'], [2, 'Tue/Fri'], [3, 'Wed/Sat']]) {
           const c = document.createElement('button');
@@ -5450,7 +5624,7 @@
     const one = (x) => {
       if (!x || x.current === null) return '<span>—</span>';
       // Constellation-boosted talents show +3 in the card's blue (display only).
-      const b = x.boost || 0;
+      const b = S.rosterBoost ? (x.boost || 0) : 0;
       const c = b ? ' class="gcr-boost" title="Includes +3 from constellations"' : '';
       return (x.target === null || x.target === x.current) ? `<span${c}>${x.current + b}</span>` : `<span${c}>${x.current + b}<small>→</small>${x.target + b}</span>`;
     };
@@ -7268,6 +7442,9 @@
        the box is a separate element sized to cover title bar + cards. */
     .gc-has-boxes { position: relative; }
     .gc-has-boxes > :not(.gc-section-box) { position: relative; z-index: 1; }
+    .gc-sec-outline .gc-section-header:not(.gc-unassigned-header) { background: rgba(30, 34, 49, 0.55); }
+    .gc-sec-outline .gc-section-header .gc-section-name { color: var(--sec-color, #ece5d8); }
+    .gc-sec-outline .gc-section-box { background: transparent; }
     .gc-section-box {
       position: absolute;
       z-index: 0;
@@ -7524,7 +7701,7 @@
     count.innerHTML = countText(groupItems.length, paused);
     h.appendChild(count);
 
-    if (sec.collapsed && groupItems.length) {
+    if (sec.collapsed && groupItems.length && S.secPortraits) {
       const av = document.createElement('span');
       av.className = 'gc-section-avatars';
       av.addEventListener('click', toggleCollapse);
@@ -7957,6 +8134,7 @@
     if (goalsOpenable()) addItem('🎯 Set Goals', () => window.__gcGoals.open());
     if (rosterAvailable()) addItem('▤ Roster', openRoster);
     if (S.sections) addItem('⇅ Priority by section', openPriority);
+    if (window.__gcMissing) addItem('◌ Missing characters & weapons', () => window.__gcMissing.open());
 
     head('View');
     if (S.sections) {
@@ -8053,6 +8231,7 @@
       a.push({ key: 'collapse', label: '⊟ Collapse all', glyph: '⊟', cap: 'Collapse', title: 'Collapse all sections', run: () => setAllCollapsed(true) });
       a.push({ key: 'expand',   label: '⊞ Expand all',   glyph: '⊞', cap: 'Expand', title: 'Expand all sections',   run: () => setAllCollapsed(false) });
     }
+    if (S.rowMissing && window.__gcMissing) a.push({ key: 'missing', label: '◌ Missing', glyph: '◌', cap: 'Missing', title: 'Characters and weapons with no card', run: () => window.__gcMissing.open() });
     // `tools` keeps data-gc-tools-btn / data-gc-tools-icon-btn.
     a.push({ key: 'tools', label: '☰ Toolkit', glyph: '☰', cap: 'Toolkit', title: 'Every Toolkit tool', run: (e) => showToolsMenu(e) });
     return a;
@@ -8201,6 +8380,7 @@
   // touching the item list, and the window can be resized. Cheap and idempotent.
   CLOCK.every(1500, ensureButtonRows, { onChange: true });
   window.addEventListener('resize', captionSiteIcons, { passive: true });
+  document.documentElement.classList.toggle('gc-sec-outline', !!S.sections && S.secStyle === 'outline');
 
   // ---------- Manage Priority -> Priority by section ----------
   // The site's button is found by its own translated label, so this works in
@@ -8241,7 +8421,8 @@
     const { wrapper, key } = itemInfo;
     const proto = wrapper.querySelector('[class*="ItemPanel_ascendButton"]') || wrapper.querySelector('[class*="ItemPanel_editButton"]');
     let btn = wrapper.querySelector('[data-gc-sec-btn]');
-    if (!btn && proto) {
+    if (btn && !S.secDotBtn) { btn.remove(); btn = null; }
+    if (!btn && proto && S.secDotBtn) {
       btn = proto.cloneNode(true);
       btn.className = proto.className.replace(/\S*(ascendButton|editButton)\S*/g, '').trim() + ' gc-sec-btn';
       btn.setAttribute('data-gc-sec-btn', '1');
