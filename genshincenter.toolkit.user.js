@@ -1404,6 +1404,7 @@
       ${I} [class*="ItemPanel_resin"] { grid-row: 3; grid-column: 2 / -1; justify-self: start; }
       ${I} [class*="ItemPanel_itemContent"] > div:not([class]), ${I} [class*="ItemPanel_itemContent"] > div[class=""] { grid-row: 4; }
       ${I} [data-gc-art-panel] { grid-row: 5; }
+      ${I} [class*="ItemPanel_matList"] { zoom: 0.74; padding: 4px 2px 6px !important; }
     }`;
     document.head.appendChild(st);
   });
