@@ -5144,8 +5144,9 @@
       } else {
         btn('✓×1', '20 Original Resin', () => rpSpend(t, 'o20'));
         btn('✓×2', '40 Original Resin (double rewards)', () => rpSpend(t, 'o40'));
-        const it = rpNextItem(rpLoad());
-        btn('✓×3', it ? `1 ${it.name} Resin (triple rewards)` : 'No Condensed, Transient or Fragile Resin to use', () => rpSpend(t, 'item'));
+        const rs = rpLoad(), it = rpNextItem(rs);
+        btn('✓×3', it ? `1 ${it.name} Resin (triple rewards)`
+          : rs.fragile > 0 ? 'No Condensed or Transient Resin (Fragile is set to Keep)' : 'No Condensed, Transient or Fragile Resin to use', () => rpSpend(t, 'item'));
       }
       if (doneToday) btn('↶', 'Undo the last tick and refund it', () => rpUndo(t, r.dbl));
       right.appendChild(ticks);
