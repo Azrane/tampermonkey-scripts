@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.19.0
+// @version      1.19.1
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.19.0';
+  const VERSION = '1.19.1';
 
   // ============================================================
   // 1. Settings
@@ -833,6 +833,7 @@
   // and a ready-made problem report for GitHub.
   const REPO = 'https://github.com/Azrane/tampermonkey-scripts';
   const WHATS_NEW = [
+    ['1.19.1', ['Resin Plan: Transient and Fragile Resin pay for triple claims directly, after Condensed, like in game; world bosses convert them to Original']],
     ['1.19.0', ['Card ☰ menu: choose which card buttons stay visible (Ascend, Craft and Pause by default); the rest move into the menu',
       'Material tiles: the number strip fills to show progress while you have part of a material',
       'Opt-in two-row card layout: one full-width card per line (Planner page → Cards)']],
@@ -4555,6 +4556,20 @@
   const RP_CAP = 200;                 // Original Resin cap
   const RP_REGEN = 8 * 60 * 1000;     // one Original Resin every 8 minutes
   const RP_CONDENSED_MAX = 5;
+  // Resin items: Condensed, Transient and Fragile Resin each pay for one
+  // triple claim in a domain or at a ley line, and the game offers them in
+  // that order (all Condensed, then Transient, then Fragile). World bosses
+  // take Original Resin only, so Transient/Fragile get turned into 60
+  // Original there.
+  const RP_ITEMS = [['c', 'condensed', 'Condensed'], ['t', 'transient', 'Transient'], ['f', 'fragile', 'Fragile']];
+  // The resin item the game would offer next, honouring Fragile's Keep switch.
+  function rpNextItem(s) {
+    for (const [k, key, name] of RP_ITEMS) {
+      if (k === 'f' && !s.useFragile) continue;
+      if (s[key] > 0) return { k, key, name };
+    }
+    return null;
+  }
   // Recurring double-reward weeks. Each gives 3 doubled claims a day, paid
   // with Original Resin only (Transient/Fragile count once turned into
   // Original; Condensed never does). They run Monday 04:00 to the next
@@ -4736,26 +4751,36 @@
   // Condensed Resin only works in domains; world bosses take Original only.
   function planResin(data, s) {
     const today = serverWeekday();
-    const pools0 = {
-      o: s.original + 60 * s.transient + (s.useFragile ? 60 * s.fragile : 0),
-      c: s.condensed
-    };
     const days = [];
     for (let d = 0; d < 7; d++) {
       const wd = (today + d) % 7;
-      const pool = d === 0 ? { o: pools0.o, c: pools0.c } : { o: data.daily, c: 0 };
-      const start = { o: pool.o, c: pool.c };
+      const pool = d === 0
+        ? { o: s.original, c: s.condensed, t: s.transient, f: s.useFragile ? s.fragile : 0 }
+        : { o: data.daily, c: 0, t: 0, f: 0 };
+      const start = Object.assign({}, pool);
       const rows = [];
-      const claimDomain = (t, max) => {
-        // Returns { runs, o, c } taken for up to `max` runs.
-        let need = max, o = 0, c = 0;
-        const useC = () => { const k = Math.min(pool.c, Math.floor(need / 3)); c += k; pool.c -= k; need -= 3 * k; };
-        const useO = () => { const k = Math.min(Math.floor(pool.o / 20), need); o += k; pool.o -= 20 * k; need -= k; };
-        if (s.first === 'condensed' && d === 0) { useC(); useO(); } else { useO(); useC(); }
-        if (need > 0 && need < 3 && pool.c > 0) { c += 1; pool.c -= 1; need = 0; } // last 1-2 runs on a Condensed
-        return { runs: max - Math.max(0, need), o, c };
+      const items = () => pool.c + pool.t + pool.f;
+      // One resin item, in the game's order.
+      const takeItem = (rec) => { const k = pool.c ? 'c' : pool.t ? 't' : 'f'; pool[k] -= 1; rec[k] += 1; };
+      // Turn Transient (then Fragile) into 60 Original until `need` is met.
+      const convertFor = (need, rec) => {
+        while (pool.o < need && (pool.t || pool.f)) {
+          const k = pool.t ? 't' : 'f';
+          pool[k] -= 1; pool.o += 60; rec.cv[k] += 1;
+        }
       };
-      const room = () => pool.o >= 20 || pool.c > 0;
+      const claimDomain = (t, max) => {
+        // Returns { runs, o, c, t, f } taken for up to `max` runs.
+        let need = max;
+        const rec = { o: 0, c: 0, t: 0, f: 0 };
+        const useI = () => { const k = Math.min(items(), Math.floor(need / 3)); for (let i = 0; i < k; i++) takeItem(rec); need -= 3 * k; };
+        const useO = () => { const k = Math.min(Math.floor(pool.o / 20), need); rec.o += k; pool.o -= 20 * k; need -= k; };
+        if (s.first === 'condensed' && d === 0) { useI(); useO(); } else { useO(); useI(); }
+        if (need > 0 && need < 3 && items() > 0) { takeItem(rec); need = 0; } // last 1-2 runs on a resin item
+        return Object.assign(rec, { runs: max - Math.max(0, need) });
+      };
+      const room = () => pool.o >= 20 || items() > 0;
+      const row = (t, r, extra) => rows.push(Object.assign({ t, runs: r.runs, o: r.o, c: r.c, tr: r.t, fr: r.f }, extra || {}));
       // Event week: the doubled claims come first, Original Resin only, to
       // the highest-priority entries that can use them.
       if (rpEventOn(s, d)) {
@@ -4770,12 +4795,15 @@
         if (ev.kind === 'artifact') cands.push(data.favorTask);
         if (ev.kind === 'ley') cands.push(data.leyTask);
         for (const t of cands) {
-          if (dbl <= 0 || pool.o < 20) break;
-          const n = Math.min(dbl, Math.ceil(t.left / 2), Math.floor(pool.o / 20));
+          if (dbl <= 0) break;
+          const cv = { t: 0, f: 0 };
+          const want = Math.min(dbl, Math.ceil(t.left / 2));
+          convertFor(20 * want, { cv });
+          const n = Math.min(want, Math.floor(pool.o / 20));
           if (n <= 0) continue;
           dbl -= n; pool.o -= 20 * n;
           if (t.left !== Infinity) t.left = Math.max(0, t.left - 2 * n);
-          rows.push({ t, runs: n, o: n, c: 0, dbl: true });
+          rows.push({ t, runs: n, o: n, c: 0, tr: 0, fr: 0, dbl: true, cv });
         }
       }
       for (const e of data.ents) {
@@ -4787,22 +4815,25 @@
             const r = claimDomain(t, t.left);
             if (r.runs <= 0) continue;
             t.left -= r.runs;
-            rows.push({ t, runs: r.runs, o: r.o, c: r.c });
+            row(t, r);
           }
         } else {
-          // No domain of theirs open today: world boss, then ley lines.
+          // No domain of theirs open today: world boss (Original only, so
+          // Transient/Fragile get converted), then ley lines.
           for (const t of e.tasks.filter(x => x.kind === 'boss' && x.left > 0)) {
+            const cv = { t: 0, f: 0 };
+            convertFor(40 * t.left, { cv });
             const n = Math.min(t.left, Math.floor(pool.o / 40));
             if (n <= 0) continue;
             t.left -= n; pool.o -= 40 * n;
-            rows.push({ t, runs: n, o: n * 2, c: 0 });
+            rows.push({ t, runs: n, o: n * 2, c: 0, tr: 0, fr: 0, cv });
           }
           for (const t of e.tasks.filter(x => x.kind === 'ley' && x.left > 0)) {
             if (!room()) break;
             const r = claimDomain(t, t.left);
             if (r.runs <= 0) continue;
             t.left -= r.runs;
-            rows.push({ t, runs: r.runs, o: r.o, c: r.c });
+            row(t, r);
           }
         }
       }
@@ -4811,11 +4842,13 @@
         if (!room()) break;
         for (const t of e.tasks.filter(x => x.kind === 'artifact')) {
           if (!room()) break;
-          const r = claimDomain(t, Math.floor(pool.o / 20) + pool.c * 3);
-          if (r.runs > 0) rows.push({ t, runs: r.runs, o: r.o, c: r.c });
+          const r = claimDomain(t, Math.floor(pool.o / 20) + items() * 3);
+          if (r.runs > 0) row(t, r);
         }
       }
-      days.push({ d, wd, rows, start, ev: rpEventOn(s, d), usedO: start.o - pool.o, usedC: start.c - pool.c });
+      const itemsAt = (x) => x.c + x.t + x.f;
+      days.push({ d, wd, rows, start, ev: rpEventOn(s, d), used: (start.o - pool.o) + 60 * (itemsAt(start) - itemsAt(pool)),
+        budget: start.o + 60 * itemsAt(start) });
     }
     return days;
   }
@@ -4825,7 +4858,11 @@
     const s = rpLoad();
     let claims = 1, pool = 'o', amount = 20;
     if (how === 'o40') { claims = 2; amount = 40; }
-    if (how === 'c') { claims = 3; pool = 'c'; amount = 1; }
+    if (how === 'item') {
+      const it = rpNextItem(s);
+      if (!it) { rpNotice = s.fragile > 0 ? 'No Condensed or Transient Resin left (Fragile is set to Keep).' : 'No Condensed, Transient or Fragile Resin left.'; renderMaterials(); return; }
+      claims = 3; pool = it.k; amount = 1;
+    }
     if (task.kind === 'boss') { claims = 1; pool = 'o'; amount = 40; }
     // Event-doubled claims: 20 resin = 1 bonus (2 claims' worth), 40 = 2.
     const dbl = how === 'e20' || how === 'e40';
@@ -4834,9 +4871,8 @@
       const left = RP_EVENT_DOUBLES - rpDoublesUsed(s);
       if (amount / 20 > left) { rpNotice = left ? `Only ${left} doubled reward left today.` : 'No doubled rewards left today.'; renderMaterials(); return; }
     }
-    if (pool === 'c') {
-      if (s.condensed < 1) { rpNotice = 'No Condensed Resin left.'; renderMaterials(); return; }
-      s.condensed -= 1;
+    if (pool !== 'o') {
+      s[RP_ITEMS.find(x => x[0] === pool)[1]] -= 1;
     } else {
       const wasFull = s.original >= RP_CAP;
       while (s.original < amount && s.transient > 0) { s.transient -= 1; s.original += 60; }
@@ -4862,6 +4898,8 @@
       const e = s.log[i];
       if (e.task !== task.key || !e.dbl !== !dbl) continue;
       if (e.pool === 'c') s.condensed = Math.min(RP_CONDENSED_MAX, s.condensed + 1);
+      else if (e.pool === 't') s.transient += 1;
+      else if (e.pool === 'f') s.fragile += 1;
       else s.original += e.amount;
       s.log.splice(i, 1);
       break;
@@ -4962,7 +5000,8 @@
     const first = document.createElement('span');
     first.className = 'rp-res';
     first.appendChild(document.createTextNode('Spend first'));
-    first.appendChild(seg([['original', 'Original'], ['condensed', 'Condensed']], s.first, (v) => setOpt('first', v)));
+    first.appendChild(seg([['original', 'Original'], ['condensed', 'Resin items']], s.first, (v) => setOpt('first', v)));
+    first.title = 'Resin items: Condensed, then Transient, then Fragile (if set to Plan it), one triple claim each';
     bar.appendChild(first);
     const order = document.createElement('span');
     order.className = 'rp-res';
@@ -5030,8 +5069,7 @@
       const card = document.createElement('div');
       card.className = 'gcr-wboss rp-day' + (day.d === 0 ? ' today' : '');
       const date = new Date(serverDayKey(day.d) + 'T12:00:00Z');
-      const used = day.usedO + day.usedC * 60;
-      const budget = day.start.o + day.start.c * 60;
+      const { used, budget } = day;
       card.innerHTML = `<div class="gcr-whead"><span class="gcr-wname">${DAY_NAMES[day.wd]}${day.d === 0 ? ' · Today' : ''}` +
         `<span class="rp-date">${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>` +
         `${day.ev ? '<span class="rp-x2" title="Double-reward event">×2</span>' : ''}</span>` +
@@ -5078,8 +5116,11 @@
     row.appendChild(mid);
     const right = document.createElement('div');
     right.className = 'r';
-    const cost = t.kind === 'boss' ? `${r.runs * 40} resin`
-      : [r.c ? `${r.c} Condensed` : '', r.o ? `${r.o * 20} resin` : ''].filter(Boolean).join(' + ');
+    const conv = r.cv && (r.cv.t || r.cv.f)
+      ? ` (${[r.cv.t ? `${r.cv.t} Transient` : '', r.cv.f ? `${r.cv.f} Fragile` : ''].filter(Boolean).join(' + ')} → Original)` : '';
+    const cost = (t.kind === 'boss' ? `${r.runs * 40} resin`
+      : [r.c ? `${r.c} Condensed` : '', r.tr ? `${r.tr} Transient` : '', r.fr ? `${r.fr} Fragile` : '',
+        r.o ? `${r.o * 20} resin` : ''].filter(Boolean).join(' + ')) + conv;
     const doneTxt = doneToday ? `<span class="rp-done">✓ ${doneToday.claims} done</span>` : '';
     right.innerHTML = `${r.dbl ? '<span class="rp-x2">Doubled</span>' : ''}${r.runs ? `×${r.runs}` : ''}${doneTxt}<small>${escapeHtml(cost)}</small>`;
     if (r.dbl) row.classList.add('dbl');
@@ -5103,7 +5144,9 @@
       } else {
         btn('✓×1', '20 Original Resin', () => rpSpend(t, 'o20'));
         btn('✓×2', '40 Original Resin (double rewards)', () => rpSpend(t, 'o40'));
-        btn('✓×3', '1 Condensed Resin (triple rewards)', () => rpSpend(t, 'c'));
+        const rs = rpLoad(), it = rpNextItem(rs);
+        btn('✓×3', it ? `1 ${it.name} Resin (triple rewards)`
+          : rs.fragile > 0 ? 'No Condensed or Transient Resin (Fragile is set to Keep)' : 'No Condensed, Transient or Fragile Resin to use', () => rpSpend(t, 'item'));
       }
       if (doneToday) btn('↶', 'Undo the last tick and refund it', () => rpUndo(t, r.dbl));
       right.appendChild(ticks);
