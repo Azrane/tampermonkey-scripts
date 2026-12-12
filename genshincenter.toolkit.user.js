@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.19.1
+// @version      1.19.2
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.19.1';
+  const VERSION = '1.19.2';
 
   // ============================================================
   // 1. Settings
@@ -1394,6 +1394,13 @@
     ${I} [class*="ItemPanel_matList"] { justify-content: flex-start !important; padding: 4px 6px 6px !important; }
     ${I} [data-gc-art-panel] { grid-row: 3; grid-column: 1 / -1; }
     ${I} [class*="ItemPanel_buttonWrapper"] { z-index: 2; }
+    /* Anything else the site adds to a card gets a full-width row, never a
+       narrow leftover column. */
+    ${I} [class*="ItemPanel_itemContent"] > * { grid-column: 1 / -1; }
+    /* "Show domain days": on the top row, after the estimate. */
+    ${I} [class*="ItemPanel_itemContent"] > [class*="ItemPanel_days"] { grid-row: 1; grid-column: 6; justify-self: start; align-self: center;
+      z-index: 1; margin: 0 !important; padding: 0 !important; border: 0 !important; gap: 8px; font-size: 12px; white-space: nowrap; }
+    ${I} [class*="ItemPanel_days"] p { margin: 0 !important; }
     @media (max-width: 700px) {
       ${I} [class*="ItemPanel_item_"] { grid-template-columns: 56px auto auto minmax(0, 1fr); grid-template-rows: 48px auto auto auto auto; row-gap: 2px; --gc-btn-top: 24px; }
       ${I} [class*="ItemPanel_nameBar"] { padding-left: 66px !important; padding-right: calc(var(--gc-btn-count, 3) * 38px + 6px) !important; }
@@ -1403,6 +1410,7 @@
       ${I} [class*="ItemPanel_summary_"]:nth-child(1) { grid-column: 2; }
       ${I} [class*="ItemPanel_summary_"]:nth-child(2) { grid-column: 3 / -1; }
       ${I} [class*="ItemPanel_resin"] { grid-row: 3; grid-column: 2 / -1; justify-self: start; }
+      ${I} [class*="ItemPanel_itemContent"] > [class*="ItemPanel_days"] { grid-row: 3; grid-column: 2 / -1; justify-self: end; padding-right: 6px !important; }
       ${I} [class*="ItemPanel_itemContent"] > div:not([class]), ${I} [class*="ItemPanel_itemContent"] > div[class=""] { grid-row: 4; }
       ${I} [data-gc-art-panel] { grid-row: 5; }
       ${I} [class*="ItemPanel_matList"] { zoom: 0.74; padding: 4px 2px 6px !important; }
