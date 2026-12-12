@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.18.0
+// @version      1.19.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.18.0';
+  const VERSION = '1.19.0';
 
   // ============================================================
   // 1. Settings
@@ -46,8 +46,6 @@
         info: '"Sync order to planner" / "Undo order sync" in the ☰ Toolkit menu: rewrites the site’s own card order to match your sections.' },
       { key: 'priorityTakeover', label: 'Manage Priority opens Priority by section', def: true, parent: 'sections',
         info: 'The site’s Manage Priority button opens the Toolkit’s version, which also moves cards between sections. Its window has a link to the site’s original.' },
-      { key: 'secDotBtn', label: 'Section button on each card', def: true, parent: 'sections',
-        info: 'A round button in the section’s colour on each card’s name bar: tap it to move the card to another section.' },
       { key: 'secPortraits', label: 'Portraits on collapsed sections', def: true, parent: 'sections',
         info: 'A folded section shows small pictures of the cards inside it.' },
       { key: 'secStyle', label: 'Section look', def: 'tinted', parent: 'sections',
@@ -73,6 +71,18 @@
         info: 'On narrow screens the buttons are round icons. This adds a short name under each one, the site’s included.' }
     ]},
     { title: 'Cards', options: [
+      { key: 'cardLayout', label: 'Card layout', def: 'standard', choices: [['standard', 'Standard'], ['tworow', 'Two rows']],
+        info: 'Two rows: one card per line across the full width, with the picture, name, levels and buttons on top and every material in a row beneath.' },
+      { key: 'cardMenu', label: 'Card ☰ menu', def: true,
+        info: 'The card buttons you don’t keep below move into a ☰ menu on the name bar. Its ring shows the card’s section colour.' },
+      { key: 'cardShowEdit', label: 'Edit', def: false, parent: 'cardMenu' },
+      { key: 'cardShowAscend', label: 'Ascend', def: true, parent: 'cardMenu' },
+      { key: 'cardShowCraft', label: 'Craft', def: true, parent: ['cardMenu', 'craft'] },
+      { key: 'cardShowSection', label: 'Section', def: false, parent: ['cardMenu', 'sections'] },
+      { key: 'cardShowPause', label: 'Pause', def: true, parent: 'cardMenu' },
+      { key: 'cardShowRemove', label: 'Remove', def: false, parent: 'cardMenu' },
+      { key: 'matProgress', label: 'Progress in the number strip', def: true,
+        info: 'In Inventory mode, while you have some but not all of a material, its number strip fills in dim amber to show how far along you are. Covered ones keep the site’s gray and ✓.' },
       { key: 'trashConfirm', label: 'Safer 🗑 remove button', def: true,
         info: 'More room between ⏻ and 🗑 on each card. If the site’s “Require confirmation for item deletion” is set to No Confirmation, the first tap only arms 🗑 (it turns red for 3 seconds) and the second removes the card.' }
     ]},
@@ -577,13 +587,16 @@
   const PANEL_PAGES = [
     { id: 'planner', icon: '▦', title: 'Planner page', features: [
       { key: 'sections', title: 'Sections', desc: 'Group your cards into named, coloured sections you can collapse and reorder.',
-        rows: ['orderSync', 'priorityTakeover', 'secDotBtn', 'secPortraits', 'secStyle'] },
+        rows: ['orderSync', 'priorityTakeover', 'secPortraits', 'secStyle'] },
       { key: 'row', title: 'Second button row', desc: 'The buttons you pin, then ☰ Toolkit: a menu with every Toolkit tool, pinned or not.',
         chips: { head: 'Pinned to the row', keys: ['rowAddSection', 'rowMaterials', 'rowGoals', 'rowRoster', 'pinPriority', 'pinPauseAll', 'pinCollapse', 'rowMissing'] },
         rowsAfter: ['rowCaptions'],
         note: 'When the row is off, the Roster and Materials buttons move to the site’s own row.' },
       { key: null, title: 'Cards', desc: 'Changes to the planner’s own character and weapon cards.',
-        rows: ['trashConfirm'] },
+        rows: ['cardLayout', 'cardMenu'],
+        chips: { head: 'Buttons kept on the card', keys: ['cardShowEdit', 'cardShowAscend', 'cardShowCraft', 'cardShowSection', 'cardShowPause', 'cardShowRemove'] },
+        rowsAfter: ['matProgress', 'trashConfirm'],
+        note: 'Everything you don’t keep is in the card’s ☰ menu.' },
       { key: null, title: 'Inventory, sidebar and messages', desc: 'Small conveniences in the site’s inventory dialogs and sidebar.',
         rows: ['wheel', ['wheelHover'], 'panelCollapse', 'ar60', 'toastPos'] }
     ]},
@@ -613,7 +626,8 @@
   // Short chip labels; the full label stays in the tooltip.
   const CHIP_LABELS = {
     rowAddSection: '＋ Section', pinPauseAll: '⏸ Pause / ▶ Resume all', pinCollapse: '⊟ Collapse / ⊞ Expand all',
-    rowGoals: '🎯 Set Goals', rowRoster: '▤ Roster', rowMissing: '◌ Missing', rowMaterials: '❖ Materials', pinPriority: '⇅ Priority',
+    rowGoals: '🎯 Set Goals', rowRoster: '▤ Roster', rowMissing: '◌ Missing',
+    cardShowEdit: '✎ Edit', cardShowAscend: '✦ Ascend', cardShowCraft: '⚗ Craft', cardShowSection: '● Section', cardShowPause: '⏻ Pause', cardShowRemove: '🗑 Remove', rowMaterials: '❖ Materials', pinPriority: '⇅ Priority',
     matWeekly: 'Weekly bosses', matTalent: 'Talent books', matWeapon: 'Weapon materials', matEnemy: 'Enemy drops',
     matGems: 'Gems', matLocal: 'Local specialties', matResin: 'Resin Plan'
   };
@@ -819,11 +833,12 @@
   // and a ready-made problem report for GitHub.
   const REPO = 'https://github.com/Azrane/tampermonkey-scripts';
   const WHATS_NEW = [
+    ['1.19.0', ['Card ☰ menu: choose which card buttons stay visible (Ascend, Craft and Pause by default); the rest move into the menu',
+      'Material tiles: the number strip fills to show progress while you have part of a material',
+      'Opt-in two-row card layout: one full-width card per line (Planner page → Cards)']],
     ['1.18.0', ['Search box and “Reset this page” in Script Options', 'Help & about page with a site check and problem report',
       'New switches: section button, collapsed portraits, section look, Roster blue boosts, Materials shortfall line and day chips, message position',
       'Missing list: in the ☰ Toolkit menu (works on phones), with its own settings page']],
-    ['1.17.0', ['☰ Toolkit menu with every tool; pin the ones you want on the row', 'Names under the round buttons on phones',
-      'Manage Priority opens Priority by section', 'More room between ⏻ and 🗑 on cards', 'Backup & restore moved into Script Options']]
   ];
   function problemReport() {
     const h = SITE.check();
@@ -868,7 +883,7 @@
       : 'The Toolkit can read everything it needs from Genshin Center.');
     chk.innerHTML = h.results.map(r => `<div class="gco-check ${r.ok === false ? 'bad' : ''}"><b>${r.ok === null ? '–' : r.ok ? '✓' : '✗'}</b>
       <span>${escapeHtml(r.what)}<small>${escapeHtml(r.affects)}</small></span></div>`).join('');
-    const nw = box('What’s new', 'Changes in the last two versions.');
+    const nw = box('What’s new', 'Changes in the latest versions.');
     nw.innerHTML = WHATS_NEW.map(([v, items]) => `<div class="gco-new"><b>${v}</b><ul>${items.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul></div>`).join('');
     const rs = box('Reset everything', 'Puts every switch on every page back to its default. Nothing changes until you press Save & reload.');
     rs.innerHTML = '<div class="gcb-row"><button type="button" class="gcb-btn">Reset all settings</button></div>';
@@ -1250,6 +1265,7 @@
   // them, and when the site's own "Require confirmation for item deletion"
   // is set to No Confirmation (one tap deletes), make the first tap only arm
   // the button. With the site's confirmation on, it already asks: no double ask.
+  let trashBypass = false; // set while the card ☰ menu presses 🗑 for you
   if (ON.trashConfirm) part('Card remove guard', () => {
     const st = document.createElement('style');
     st.textContent = `
@@ -1267,7 +1283,7 @@
     document.addEventListener('click', (e) => {
       const w = e.target.closest && e.target.closest('[class*="ItemPanel_trashButton"]');
       if (!w) { if (armed) disarm(); return; }
-      if (armed === w) { disarm(); return; } // second tap: let the site remove it
+      if (armed === w || trashBypass) { disarm(); return; } // second tap (or the card menu): let the site remove it
       if (siteAsks()) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1279,6 +1295,118 @@
       notify(`Tap 🗑 again to remove ${(nm && nm.textContent.trim()) || 'this card'}.`);
       timer = setTimeout(disarm, 3000);
     }, true);
+  });
+
+  // ============================================================
+  // 4c. Material progress in the number strip
+  // ============================================================
+  // Each tile's number is what's still needed. With part of it in the
+  // inventory, the strip behind the number fills to show how far along you
+  // are. Covered tiles are left to the site (gray + ✓); EXP and Mora (the
+  // site's "~" estimates) and Checklist mode get no fill.
+  if (ON.matProgress) part('Material progress', () => {
+    const st = document.createElement('style');
+    st.textContent = `[class*="MaterialDisplay_materialWrapper"] > p.gc-prog { background-repeat: no-repeat; }
+      [class*="MaterialDisplay_materialWrapper"] > p.gc-prog span { text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 3px #000; }`;
+    document.head.appendChild(st);
+    const propsOf = (w) => {
+      const fk = Object.keys(w).find(k => k.startsWith('__reactFiber$'));
+      let f = fk && w[fk];
+      for (let i = 0; i < 8 && f; i++, f = f.return) {
+        const p = f.memoizedProps;
+        if (p && Array.isArray(p.materials) && p.current) return p;
+      }
+      return null;
+    };
+    function paint() {
+      const list = document.querySelector('[class*="Farm_itemList"]');
+      if (!list) return;
+      for (const w of list.querySelectorAll('[class*="ItemPanel_itemWrapper"]')) {
+        const p = propsOf(w);
+        if (!p) continue;
+        const tiles = w.querySelectorAll('[class*="MaterialDisplay_materialWrapper"]');
+        const off = tiles.length - p.materials.length;
+        if (off < 0) continue;
+        tiles.forEach((t, i) => {
+          const strip = t.querySelector(':scope > p');
+          if (!strip) return;
+          const m = i >= off ? p.materials[i - off] : null;
+          const txt = (strip.textContent || '').trim();
+          const left = /^\d+$/.test(txt) ? Number(txt) : NaN;
+          const need = m && Number(m.amount);
+          const pct = need > 0 && left >= 0 ? Math.round((need - left) / need * 100) : 0;
+          const want = pct > 0 && pct < 100 ? `linear-gradient(90deg, rgba(240,180,76,0.42) ${pct}%, transparent ${pct}%)` : '';
+          if (strip.style.backgroundImage !== want) {
+            strip.style.backgroundImage = want;
+            strip.classList.toggle('gc-prog', !!want);
+            strip.title = want ? `${need - left} of ${need} (${pct}%)` : '';
+          }
+        });
+      }
+    }
+    CLOCK.every(1500, paint, { onChange: true, name: 'material progress' });
+    setTimeout(paint, 900);
+  });
+
+  // ============================================================
+  // 4d. Two-row card layout (opt-in)
+  // ============================================================
+  // One card per line: picture, name, levels, talents and the estimate on
+  // top; every material beneath. Pure CSS over the site's own card, so a
+  // site redesign can break it: that's why it's opt-in.
+  if (ON.cardLayout === 'tworow') part('Two-row cards', () => {
+    const st = document.createElement('style');
+    const I = '.gc-two-row [class*="Farm_itemList"]';
+    st.textContent = `
+    ${I} { grid-template-columns: minmax(0, 1fr) !important; }
+    ${I} [class*="ItemPanel_itemWrapper"] { width: auto !important; max-width: none !important; }
+    ${I} [class*="ItemPanel_item_"] {
+      display: grid !important; align-items: center; column-gap: 14px;
+      grid-template-columns: 56px minmax(90px, 170px) max-content max-content max-content minmax(0, 1fr);
+      grid-template-rows: 64px auto auto;
+      --gc-btn-top: 32px;
+    }
+    ${I} [class*="ItemPanel_itemContent"], ${I} [class*="ItemPanel_generalSection"], ${I} [class*="ItemPanel_misc"],
+    ${I} [class*="ItemPanel_summaryWrapper"] { display: contents !important; }
+    ${I} [class*="ItemPanel_nameBar"] { grid-row: 1; grid-column: 1 / -1; align-self: stretch; height: auto !important; min-height: 0;
+      justify-content: flex-start !important; padding-left: 70px !important; z-index: 0; }
+    ${I} [class*="ItemPanel_itemName"] { width: auto !important; max-width: 170px; }
+    ${I} [class*="ItemPanel_itemName"] p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px !important; }
+    ${I} [class*="ItemPanel_itemImageWrapper"] { grid-row: 1; grid-column: 1; z-index: 1; margin: 0 0 0 6px !important; width: 52px !important; height: 52px !important; }
+    ${I} [class*="ItemPanel_itemImage"] { width: 52px !important; height: 52px !important; }
+    ${I} [class*="ItemPanel_summary_"] { grid-row: 1; z-index: 1; margin: 0 !important; height: auto !important; }
+    ${I} [class*="ItemPanel_summary_"]:nth-child(1) { grid-column: 3; }
+    ${I} [class*="ItemPanel_summary_"]:nth-child(2) { grid-column: 4; }
+    ${I} [class*="ItemPanel_summary_"] { display: flex !important; flex-direction: column !important; align-items: flex-start !important; }
+    ${I} [class*="ItemPanel_summaryTitle"] { width: auto !important; font-size: 11px !important; margin: 0 0 2px !important; line-height: 1.2; text-align: left !important; }
+    ${I} [class*="ItemPanel_talents"] > div:has(> [class*="ItemPanel_summaryTitle"]) { flex-direction: column !important; align-items: flex-start !important; width: auto !important; }
+    ${I} [class*="ItemPanel_summaryTitle"] + [class*="ItemPanel_talents"] > div { display: flex !important; flex-direction: row !important; gap: 14px; width: auto !important; }
+    ${I} [class*="ItemPanel_summaryTitle"] + [class*="ItemPanel_talents"] > div > div { width: auto !important; }
+    ${I} [class*="ItemPanel_talents"] { width: auto !important; }
+    ${I} [class*="ItemPanel_talentLabel"] { display: none !important; }
+    ${I} [class*="ItemPanel_summaryPair"] { width: auto !important; margin: 0 !important; justify-content: flex-start !important; }
+    ${I} [class*="ItemPanel_summaryLabel"] { width: auto !important; min-width: 0 !important; }
+    ${I} [class*="ItemPanel_summaryLabel"] p { font-size: 13px !important; margin: 0 2px !important; }
+    ${I} [class*="ItemPanel_arrows"] { width: 16px !important; margin: 0 2px !important; background-size: contain !important; }
+    ${I} [class*="ItemPanel_resin"] { grid-row: 1; grid-column: 5; z-index: 1; margin: 0 !important; transform: scale(0.85); transform-origin: left center; }
+    ${I} [class*="ItemPanel_itemContent"] > div:not([class]), ${I} [class*="ItemPanel_itemContent"] > div[class=""] { grid-row: 2; grid-column: 1 / -1; }
+    ${I} [class*="ItemPanel_matList"] { justify-content: flex-start !important; padding: 4px 6px 6px !important; }
+    ${I} [data-gc-art-panel] { grid-row: 3; grid-column: 1 / -1; }
+    ${I} [class*="ItemPanel_buttonWrapper"] { z-index: 2; }
+    @media (max-width: 700px) {
+      ${I} [class*="ItemPanel_item_"] { grid-template-columns: 56px auto auto minmax(0, 1fr); grid-template-rows: 48px auto auto auto auto; row-gap: 2px; --gc-btn-top: 24px; }
+      ${I} [class*="ItemPanel_nameBar"] { padding-left: 66px !important; padding-right: calc(var(--gc-btn-count, 3) * 38px + 6px) !important; }
+      ${I} [class*="ItemPanel_itemName"] { max-width: 100%; min-width: 0; }
+      ${I} [class*="ItemPanel_itemImageWrapper"] { grid-row: 1 / 3; align-self: start; margin-top: 4px !important; }
+      ${I} [class*="ItemPanel_summary_"] { grid-row: 2; }
+      ${I} [class*="ItemPanel_summary_"]:nth-child(1) { grid-column: 2; }
+      ${I} [class*="ItemPanel_summary_"]:nth-child(2) { grid-column: 3 / -1; }
+      ${I} [class*="ItemPanel_resin"] { grid-row: 3; grid-column: 2 / -1; justify-self: start; }
+      ${I} [class*="ItemPanel_itemContent"] > div:not([class]), ${I} [class*="ItemPanel_itemContent"] > div[class=""] { grid-row: 4; }
+      ${I} [data-gc-art-panel] { grid-row: 5; }
+      ${I} [class*="ItemPanel_matList"] { zoom: 0.74; padding: 4px 2px 6px !important; }
+    }`;
+    document.head.appendChild(st);
   });
 
   // ============================================================
@@ -8401,6 +8529,147 @@
     sitePrioBypass = true;
     try { b.click(); } finally { sitePrioBypass = false; }
   }
+  // ---------- Card buttons: ☰ menu, which ones stay, and where they sit ----------
+  // The site's buttons stay in the page (hidden ones by CSS) and the menu
+  // presses them, so the site's own behaviour, like its delete
+  // confirmation, still applies.
+  const TWO_ROW = S.cardLayout === 'tworow';
+  const CARD_BTNS = [
+    { k: 'edit', opt: 'cardShowEdit', sel: '[class*="ItemPanel_editButton"]', label: '✎ Edit levels and goals' },
+    { k: 'ascend', opt: 'cardShowAscend', sel: '[class*="ItemPanel_ascendButton"]', label: '✦ Ascend' },
+    { k: 'craft', opt: 'cardShowCraft', sel: '[data-gc-craft-btn]', label: '⚗ Craft' },
+    { k: 'section', opt: 'cardShowSection', sel: '[data-gc-sec-btn]' },
+    { k: 'pause', opt: 'cardShowPause', sel: '[class*="ItemPanel_pauseButton"]' },
+    { k: 'remove', opt: 'cardShowRemove', sel: '[class*="ItemPanel_trashButton"]' }
+  ];
+  const cardHidden = (b) => !!S.cardMenu && !S[b.opt];
+  if (S.cardMenu || TWO_ROW) {
+    const st = document.createElement('style');
+    st.textContent = CARD_BTNS.filter(cardHidden).map(b => `[class*="ItemPanel_item"] > ${b.sel}`).join(',\n') +
+      (CARD_BTNS.some(cardHidden) ? ' { display: none !important; }' : '') + `
+      .gc-cmenu-btn .gc-cmenu-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 2px var(--secc, transparent); pointer-events: none; z-index: 2; }
+      .gc-cmenu-btn .gc-cmenu-ic { font: 700 17px/18px Montserrat, sans-serif; color: #4a3b2a; text-align: center; width: 18px; }
+      .gc-menu .gc-menu-red { color: #ff8a8a; }`;
+    document.head.appendChild(st);
+    if (TWO_ROW) document.documentElement.classList.add('gc-two-row');
+  }
+  function cardMenuFor(e, wrapper) {
+    const item = wrapper.querySelector('[class*="ItemPanel_item_"]') || wrapper;
+    closeMenu();
+    const menu = document.createElement('div');
+    menu.className = 'gc-menu';
+    const add = (label, fn, cls) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      if (cls) b.className = cls;
+      b.addEventListener('click', () => { closeMenu(); fn(); });
+      menu.appendChild(b);
+    };
+    const press = (sel) => { const el = item.querySelector(sel); const b = el && (el.querySelector('button') || el); if (b) b.click(); };
+    for (const b of CARD_BTNS.filter(cardHidden)) {
+      if (!item.querySelector(b.sel)) continue;
+      if (b.label) add(b.label, () => press(b.sel));
+      else if (b.k === 'pause') add(isItemPaused(wrapper) ? '▶ Resume this card' : '⏸ Pause this card', () => press(b.sel));
+    }
+    const key = wrapper.getAttribute(ITEM_KEY_ATTR);
+    if (S.sections && key && cardHidden(CARD_BTNS[3])) {
+      if (menu.children.length) { const sep = document.createElement('div'); sep.className = 'gc-menu-sep'; menu.appendChild(sep); }
+      const h = document.createElement('div');
+      h.className = 'gc-menu-head';
+      h.textContent = 'Section';
+      menu.appendChild(h);
+      const cur = state.assignments[key];
+      const pick = (id) => {
+        if (id) state.assignments[key] = id; else delete state.assignments[key];
+        saveState();
+        scheduleRender(true);
+      };
+      for (const sec of state.sections) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        const dot = document.createElement('i');
+        dot.className = 'gc-menu-dot';
+        dot.style.background = sec.color;
+        b.appendChild(dot);
+        b.appendChild(document.createTextNode(sec.name));
+        if (sec.id === cur) { const ck = document.createElement('b'); ck.className = 'gc-menu-check'; ck.textContent = '✓'; b.appendChild(ck); }
+        b.addEventListener('click', () => { closeMenu(); pick(sec.id); });
+        menu.appendChild(b);
+      }
+      add(cur ? 'No section' : 'No section ✓', () => pick(null), 'gc-menu-dim');
+    }
+    if (cardHidden(CARD_BTNS[5]) && item.querySelector(CARD_BTNS[5].sel)) {
+      const sep = document.createElement('div');
+      sep.className = 'gc-menu-sep';
+      menu.appendChild(sep);
+      const nm = item.querySelector('[class*="ItemPanel_nameBar"]');
+      add(`🗑 Remove ${(nm && nm.textContent.trim()) || 'this card'}`, () => {
+        trashBypass = true;
+        try { press(CARD_BTNS[5].sel); } finally { trashBypass = false; }
+      }, 'gc-menu-red');
+    }
+    openMenu(menu, e);
+  }
+  // Put the visible buttons side by side, with no gaps where hidden ones
+  // were. Standard: Edit/Ascend/Craft on the left; Section, Pause and
+  // ☰ (with 🗑 at the edge, a little apart) on the right. Two rows: all on
+  // the right, since the picture sits on the left.
+  function layoutCardButtons() {
+    const list = document.querySelector('[class*="Farm_itemList"]');
+    if (!list) return;
+    for (const w of list.querySelectorAll('[class*="ItemPanel_itemWrapper"]')) {
+      const item = w.querySelector('[class*="ItemPanel_item_"]');
+      if (!item) continue;
+      const proto = item.querySelector('[class*="ItemPanel_ascendButton"]') || item.querySelector('[class*="ItemPanel_editButton"]');
+      let mb = item.querySelector(':scope > [data-gc-cmenu-btn]');
+      const wantMenu = S.cardMenu && CARD_BTNS.some(b => cardHidden(b) && item.querySelector(b.sel));
+      if (mb && !wantMenu) { mb.remove(); mb = null; }
+      if (!mb && wantMenu && proto) {
+        mb = document.createElement('div');
+        mb.className = proto.className.replace(/\S*(ascendButton|editButton)\S*/g, '').trim() + ' gc-cmenu-btn';
+        mb.setAttribute('data-gc-cmenu-btn', '1');
+        mb.title = 'More for this card';
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('aria-label', 'More for this card');
+        b.className = nc('CircleButton_button');
+        b.innerHTML = `<div class="${nc('CircleButton_glow')}"></div><div class="${nc('CircleButton_innerborder')}"></div>` +
+          `<div class="${nc('CircleButton_inner')}"></div><div class="${nc('CircleButton_img')}"><div class="gc-cmenu-ic">☰</div></div><i class="gc-cmenu-ring"></i>`;
+        b.addEventListener('click', (e) => { e.stopPropagation(); cardMenuFor(e, e.currentTarget.closest('[class*="ItemPanel_itemWrapper"]')); });
+        mb.appendChild(b);
+        item.appendChild(mb);
+      }
+      if (mb) {
+        const sid = w.getAttribute(SECTION_DATA_ATTR);
+        const sec = sid ? getSectionById(sid) : null;
+        mb.style.setProperty('--secc', sec ? sec.color : 'transparent');
+      }
+      const vis = (sel) => { const el = item.querySelector(`:scope > ${sel}`); return el && getComputedStyle(el).display !== 'none' ? el : null; };
+      const place = (el, side, x) => {
+        el.style.setProperty(side, `${x}px`, 'important');
+        el.style.setProperty(side === 'left' ? 'right' : 'left', 'auto', 'important');
+        if (TWO_ROW) el.style.setProperty('top', 'var(--gc-btn-top, 15px)', 'important');
+      };
+      const by = Object.fromEntries(CARD_BTNS.map(b => [b.k, vis(b.sel)]));
+      const right = [mb, by.remove, by.pause, by.section].concat(TWO_ROW ? [by.craft, by.ascend, by.edit] : []).filter(Boolean);
+      let x = 4;
+      for (const el of right) {
+        place(el, 'right', x);
+        x += 38 + (el === by.remove && (by.pause || by.section) ? 12 : 0);
+      }
+      if (!TWO_ROW) {
+        x = 4;
+        for (const el of [by.edit, by.ascend, by.craft].filter(Boolean)) { place(el, 'left', x); x += 38; }
+      }
+      item.style.setProperty('--gc-btn-count', String(right.length));
+    }
+  }
+  if (S.cardMenu || TWO_ROW) {
+    CLOCK.every(800, layoutCardButtons, { onChange: true, name: 'card buttons' });
+    setTimeout(layoutCardButtons, 900);
+  }
+
   if (S.sections && S.priorityTakeover) {
     document.addEventListener('click', async (e) => {
       if (sitePrioBypass) return;
@@ -8421,8 +8690,7 @@
     const { wrapper, key } = itemInfo;
     const proto = wrapper.querySelector('[class*="ItemPanel_ascendButton"]') || wrapper.querySelector('[class*="ItemPanel_editButton"]');
     let btn = wrapper.querySelector('[data-gc-sec-btn]');
-    if (btn && !S.secDotBtn) { btn.remove(); btn = null; }
-    if (!btn && proto && S.secDotBtn) {
+    if (!btn && proto) {
       btn = proto.cloneNode(true);
       btn.className = proto.className.replace(/\S*(ascendButton|editButton)\S*/g, '').trim() + ' gc-sec-btn';
       btn.setAttribute('data-gc-sec-btn', '1');
@@ -9495,7 +9763,7 @@
   if (ON.artifacts) run('Artifact Goals', moduleArtifacts);
   // Section Organizer also owns the second row, scroll-wheel editing and
   // panel collapsing, so it runs when any of those is on.
-  if (ON.sections || ON.row || ON.wheel || ON.panelCollapse) run('Section Organizer', moduleSections);
+  if (ON.sections || ON.row || ON.wheel || ON.panelCollapse || ON.cardMenu || ON.cardLayout === 'tworow') run('Section Organizer', moduleSections);
 
   // selfTest(): re-run the site checks and list each (ok / PROBLEM / n/a).
   const selfTest = () => {
