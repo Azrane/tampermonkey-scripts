@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.20.0
+// @version      1.20.1
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.20.0';
+  const VERSION = '1.20.1';
 
   // ============================================================
   // 1. Settings
@@ -1389,8 +1389,22 @@
     const secStore = gpJson('gc-section-organizer-v2');
     const sp = secStore && secStore.profiles && secStore.profiles[gpSectionsProfile()];
     if (sp && Array.isArray(sp.sections)) {
+      // Cards are filed by id ("e:<id>"); older entries by name ("char:Bennett",
+      // "weapon:Amos' Bow#2", counted in planner order).
+      const as = sp.assignments || {};
+      const secOf = {};
+      const counts = {};
+      for (const e of hub.selection) {
+        if (!e || e.custom || (e.type !== 0 && e.type !== 1)) continue;
+        const name = names[e.type === 1 ? 'weapon' : 'char'][e.itemId];
+        const base = `${e.type === 1 ? 'weapon' : 'char'}:${e.itemId === GP_TRAVELER ? ((hub.characters[GP_TRAVELER] && ((SITE.strings('characters') || {})[hub.characters[GP_TRAVELER].name])) || 'Traveler') : name}`;
+        counts[base] = (counts[base] || 0) + 1;
+        const legacy = counts[base] === 1 ? base : `${base}#${counts[base]}`;
+        const sec = as[`e:${e.id}`] || as[legacy];
+        if (sec) secOf[e.id] = sec;
+      }
       toolkit.sections = sp.sections.map(s => ({ name: s.name, color: s.color, collapsed: !!s.collapsed,
-        cards: Object.entries(sp.assignments || {}).filter(([k, v]) => v === s.id && k.startsWith('e:')).map(([k]) => `gc:${k.slice(2)}`) }));
+        cards: Object.keys(secOf).filter(id => secOf[id] === s.id).map(id => `gc:${id}`) }));
     }
     const art = gpJson('gc-artifacts-v2');
     const ap = art && art.profiles && art.profiles[gpArtifactsProfile()];
@@ -8407,7 +8421,9 @@
     for (let d = 0; f && d < 6; d++, f = f.return) {
       if (f.key == null) continue;
       const k = String(f.key);
-      return /^\d+$/.test(k) ? k : null;
+      // Numbers when not signed in; cuid text ids (cm…) when signed in.
+      // Custom cards are keyed "custom<n>" by position: no id.
+      return /^(\d+|c[a-z0-9]{15,40})$/.test(k) ? k : null;
     }
     return null;
   }
