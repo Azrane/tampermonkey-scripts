@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.21.0
+// @version      1.22.0
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.21.0';
+  const VERSION = '1.22.0';
 
   // ============================================================
   // 1. Settings
@@ -1469,7 +1469,7 @@
 
   // A new custom character for Genshin Center from the app's spec, built the way the
   // site's own Custom window builds one: each material family from its lowest tier.
-  function gpCustomItem(c) {
+  function gpCustomItem(c, isW) {
     const sp = c.spec;
     if (!sp || sp.complete === false || !Array.isArray(sp.materials)) return null;
     const pp = SITE.pageProps() || {};
@@ -1481,7 +1481,14 @@
     const goods = gpGoods({ materials: mats });
     const picked = sp.materials.map(g => goods.byGood[g]).filter(id => id !== undefined).map(id => mats[id]).filter(Boolean);
     const pick = (test) => { const m = picked.find(test); return m ? root(m.id) : null; };
-    const common = pick(m => m.category === 'world'), local = pick(m => m.category === 'local'), gem = pick(m => m.category === 'gem'),
+    if (isW) {
+      const common = pick(m => m.category === 'world' && m.filter === 2), elite = pick(m => m.category === 'world' && m.filter === 3),
+        domain = pick(m => m.category === 'domains' && m.filter === 5);
+      const wt = String(sp.weaponType || '').toLowerCase();
+      if ([common, elite, domain].some(x => x === null) || !['sword', 'claymore', 'polearm', 'bow', 'catalyst'].includes(wt)) return null;
+      return { name: c.name, type: wt, img: wt, mats: [...chain(common), ...chain(elite), ...chain(domain)], stars: gpClamp(sp.rarity || 4, 3, 5), custom: true };
+    }
+    const common = pick(m => m.category === 'world' && m.filter === 2), local = pick(m => m.category === 'local'), gem = pick(m => m.category === 'gem'),
       boss = pick(m => m.category === 'boss'), book = pick(m => m.category === 'domains' && m.filter === 8), weekly = pick(m => m.category === 'weekly');
     if ([common, local, gem, boss, book, weekly].some(x => x === null)) return null;
     const el = String(sp.element || '').toLowerCase();
@@ -1511,26 +1518,27 @@
       const isW = c.kind === 'weapon';
       const label = c.element ? `${c.name} (${c.element})` : c.name;
       if (c.custom) {
-        // Custom characters: the one of the same name, or a new one from the app's spec.
-        // The app has no custom weapons, so it never sends one.
-        if (isW) { unmatched.push(`${label} (custom weapon)`); continue; }
-        const i = sel.findIndex((e, k) => e && e.custom && e.type === 0 && !used.has(k) && gpNorm(e.item && e.item.name) === gpNorm(c.name));
-        let item = i >= 0 ? sel[i].item : gpCustomItem(c);
+        // Custom characters and weapons: the one of the same name, or a new one from the app's spec.
+        const ty = isW ? 1 : 0;
+        const i = sel.findIndex((e, k) => e && e.custom && e.type === ty && !used.has(k) && gpNorm(e.item && e.item.name) === gpNorm(c.name));
+        let item = i >= 0 ? sel[i].item : gpCustomItem(c, isW);
         if (!item) { unmatched.push(`${label} (custom: pick every material in the app first)`); continue; }
         const entry = i >= 0 ? sel[i] : null;
         const cur0 = (entry && entry.current && entry.current.data) || {};
         const g0 = (entry && entry.data) || {};
-        const before = entry ? { obtained: cur0.obtained !== false, currentLevel: cur0.level || 0, desiredLevel: g0.level || 0,
-          currentAscension: cur0.ascension || 0, desiredAscension: g0.ascension || 0, constellation: cur0.constellation || 0,
-          currentTalents: gpCopy(cur0.talents) || [0, 0, 0], desiredTalents: gpCopy(g0.talents) || [0, 0, 0] } : null;
+        const base0 = { obtained: cur0.obtained !== false, currentLevel: cur0.level || 0, desiredLevel: g0.level || 0,
+          currentAscension: cur0.ascension || 0, desiredAscension: g0.ascension || 0 };
+        const before = !entry ? null : isW ? Object.assign(base0, { refinement: cur0.refinement || 1, event: !!g0.event })
+          : Object.assign(base0, { constellation: cur0.constellation || 0, currentTalents: gpCopy(cur0.talents) || [0, 0, 0], desiredTalents: gpCopy(g0.talents) || [0, 0, 0] });
         const curL = lv0(c.current.level), curA = gpClamp(c.current.ascension, 0, 6), curT = tal0(c.current.talents);
         // Same key order as `before`, so an unchanged card compares equal.
         const n = { obtained: c.owned !== false, currentLevel: curL, desiredLevel: Math.max(curL, lv0(c.goal.level)),
-          currentAscension: curA, desiredAscension: Math.max(curA, gpClamp(c.goal.ascension, 0, 6)),
-          constellation: gpClamp(c.current.constellation, 0, 6), currentTalents: curT,
-          desiredTalents: tal0(c.goal.talents).map((x, k) => Math.max(x, curT[k])) };
+          currentAscension: curA, desiredAscension: Math.max(curA, gpClamp(c.goal.ascension, 0, 6)) };
+        if (isW) Object.assign(n, { refinement: gpClamp(c.current.refinement || 1, 1, 5), event: before ? before.event : false });
+        else Object.assign(n, { constellation: gpClamp(c.current.constellation, 0, 6), currentTalents: curT,
+          desiredTalents: tal0(c.goal.talents).map((x, k) => Math.max(x, curT[k])) });
         const key = entry ? i : `new:${newN++}`;
-        const t = { key, index: entry ? i : null, id: null, custom: true, type: 0, itemId: null, name: c.name, item,
+        const t = { key, index: entry ? i : null, id: null, custom: true, type: ty, itemId: null, name: c.name, item,
           before, n, beforePaused: entry ? !!g0.paused : false, paused: !!c.paused, elements: [] };
         if (entry) used.add(i);
         byTarget.set(key, t);
@@ -1708,17 +1716,17 @@
       if (t.custom) {
         const n = gpCopy(t.n);
         if (t.before) {
-          const i = prev.findIndex(e => e && e.custom && e.type === 0 && gpNorm(e.item && e.item.name) === gpNorm(t.name));
+          const i = prev.findIndex(e => e && e.custom && e.type === t.type && gpNorm(e.item && e.item.name) === gpNorm(t.name));
           if (i < 0 || typeof hub.editCustomItem !== 'function') return fail(`${t.name}’s custom card couldn’t be changed. ${step - 1} of ${work} changes were made.`);
           undo.customEdits = undo.customEdits || [];
-          undo.customEdits.push({ name: t.name, item: prev[i].item, n: t.before });
-          hub.editCustomItem(n, 0, prev[i].item, i, () => {});
+          undo.customEdits.push({ name: t.name, type: t.type, item: prev[i].item, n: t.before });
+          hub.editCustomItem(n, t.type, prev[i].item, i, () => {});
           hub = await gpSettle(prev);
         } else {
           if (typeof hub.addCustomItem !== 'function') return fail(`Custom cards can’t be added here. ${step - 1} of ${work} changes were made.`);
-          hub.addCustomItem(n, 0, t.item, () => {});
+          hub.addCustomItem(n, t.type, t.item, () => {});
           hub = await gpSettle(prev, h => h.selection.length > prev.length, 20000);
-          if (hub) { undo.customAdded = undo.customAdded || []; undo.customAdded.push(t.name); }
+          if (hub) { undo.customAdded = undo.customAdded || []; undo.customAdded.push({ name: t.name, type: t.type }); }
         }
         if (!hub) return fail(`Genshin Center didn’t respond while saving ${t.name}. ${step - 1} of ${work} changes were made; check the planner, then use Undo import if needed.`);
         continue;
@@ -1877,19 +1885,19 @@
         hub.setSelection(prev.filter(e => e.custom || !gone.has(String(e.id))));
         hub = await gpSettle(prev) || gpHub();
       }
-      for (const name of u.customAdded || []) {
+      for (const ca of u.customAdded || []) {
         const prev = hub.selection;
         let i = -1;
-        prev.forEach((e, k) => { if (e && e.custom && gpNorm(e.item && e.item.name) === gpNorm(name)) i = k; });
+        prev.forEach((e, k) => { if (e && e.custom && e.type === ca.type && gpNorm(e.item && e.item.name) === gpNorm(ca.name)) i = k; });
         if (i < 0) continue;
         hub.setSelection(prev.filter((e, k) => k !== i));
         hub = await gpSettle(prev) || gpHub();
       }
       for (const ed of u.customEdits || []) {
         const prev = hub.selection;
-        const i = prev.findIndex(e => e && e.custom && gpNorm(e.item && e.item.name) === gpNorm(ed.name));
+        const i = prev.findIndex(e => e && e.custom && e.type === ed.type && gpNorm(e.item && e.item.name) === gpNorm(ed.name));
         if (i < 0) continue;
-        hub.editCustomItem(gpCopy(ed.n), 0, ed.item, i, () => {});
+        hub.editCustomItem(gpCopy(ed.n), ed.type, ed.item, i, () => {});
         hub = await gpSettle(prev);
         if (!hub) { notifyBad('Genshin Center didn’t respond; the undo stopped part way.'); return; }
       }
