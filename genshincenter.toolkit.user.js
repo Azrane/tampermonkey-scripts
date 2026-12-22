@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.19.2
+// @version      1.22.1
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.19.2';
+  const VERSION = '1.22.1';
 
   // ============================================================
   // 1. Settings
@@ -1183,6 +1183,35 @@
       </div>`;
     pane.appendChild(box);
     pane.appendChild(box2);
+    const box3 = document.createElement('div');
+    box3.className = 'gco-feature gcb-page';
+    box3.innerHTML = `
+      <div class="gco-master"><div class="txt"><h3>Genshin Planner app</h3>
+        <p>Moves the open profile between Genshin Center and the Genshin Planner Windows app: cards, priority, inventory,
+        planner options and the Toolkit data above. Importing shows what will change first, never removes cards, and can be undone.</p></div></div>
+      <div class="gcb-body"><div class="gcb-row"><button type="button" class="gcb-btn" data-g="export">⇩ Export for Genshin Planner</button>
+        <button type="button" class="gcb-btn" data-g="import">📂 Import from Genshin Planner…</button>
+        <input type="file" accept=".json,application/json,text/plain" hidden></div>
+        <div class="gcb-row end"><button type="button" class="gcb-btn" data-g="undo"${gpCanUndo() ? '' : ' disabled'}>↶ Undo last import</button></div></div>`;
+    pane.appendChild(box3);
+    const gfile = box3.querySelector('input[type=file]');
+    box3.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-g]');
+      if (!a || a.disabled) return;
+      const act = a.getAttribute('data-g');
+      if (act === 'export') gpDownload();
+      else if (act === 'import') gfile.click();
+      else if (act === 'undo') gpUndo();
+    });
+    gfile.addEventListener('change', () => {
+      const f = gfile.files && gfile.files[0];
+      if (!f) return;
+      if (f.size > 10 * 1024 * 1024) { notifyBad('That file is too large to be a Genshin Planner export.'); gfile.value = ''; return; }
+      const reader = new FileReader();
+      reader.onload = () => { gfile.value = ''; gpImport(String(reader.result || '')); };
+      reader.onerror = () => { gfile.value = ''; notifyBad('Couldn’t read that file.'); };
+      reader.readAsText(f);
+    });
     const file = box2.querySelector('input[type=file]');
     const ta = box2.querySelector('.gcb-ta');
     const go = box2.querySelector('[data-a="text"]');
@@ -1227,6 +1256,722 @@
       reader.readAsText(f);
     });
   }
+
+  // ============================================================
+  // 3c. Genshin Planner (Windows app) import / export
+  // ============================================================
+  // The "gpsync" file shared with the Genshin Planner app. Its numbers are
+  // the game's (levels 1-90, talents 1-10); the site's are 0-based, so they
+  // are converted here. Cards go by English name, materials by GOOD key.
+  // Importing edits cards one at a time through the site's own Edit
+  // (editItem/addItem), waiting for the planner to settle between each, so
+  // the site saves everything to your account the way it normally does.
+  // Toolkit data stays in this browser and is never sent to Genshin Center.
+  const GP_VERSION = 1;
+  const GP_UNDO_KEY = 'gc-gpsync-undo-v1';
+  const GP_FLAG = 'gc-gpsync-imported';
+  const GP_ELEMENTS = ['anemo', 'geo', 'electro', 'dendro', 'hydro', 'pyro', 'cryo'];
+  const GP_TRAVELER = 22;
+  // gpsync option → site option.
+  const GP_OPTIONS = [['worldLevel', 'worldLevel'], ['domainLevel', 'domainLevel'], ['dailyResin', 'dailyResin'],
+    ['ignoreMora', 'ignoreMora'], ['ignoreCommon', 'ignoreCommon'], ['ignoreLocal', 'ignoreLocal'], ['useCrafting', 'displayCrafting']];
+  // Toolkit data kept whole (one value for the whole browser).
+  const GP_TOOLKIT_KEYS = [['scriptOptions', 'gc-toolkit-settings-v1'], ['resinPlan', 'gc-resin-plan-v1'],
+    ['setGoals', 'gc-set-goals-v1'], ['missing', 'gc-missing-v1']];
+  const gpNested = (t) => Array.isArray(t) && Array.isArray(t[0]);
+  const gpNorm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const gpClamp = (x, lo, hi) => Math.max(lo, Math.min(hi, Math.round(+x || 0)));
+  const gpCopy = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+  let gpBusy = false;
+
+  function gpHub() {
+    return SITE.hub('selection', 'setSelection', 'itemList', 'editItem', 'addItem', 'inventory', 'setInventory', 'options', 'setOptions');
+  }
+  function gpProfileName() {
+    const el = document.querySelector('[class*="Header_accBtn"] [class*="Header_number"]');
+    return el ? el.textContent.trim() : '';
+  }
+  function gpSectionsProfile() {
+    return (window.__gcSections && window.__gcSections.profile && window.__gcSections.profile()) || gpProfileName() || '__default';
+  }
+  function gpArtifactsProfile() {
+    return (window.__gcArtifacts && window.__gcArtifacts.profileKey && window.__gcArtifacts.profileKey()) || gpProfileName() || '__default';
+  }
+  function gpShownElement() {
+    let i = 0;
+    try { i = parseInt(localStorage.getItem('travelerElement') || '0', 10) || 0; } catch (e) { /* ignore */ }
+    return gpClamp(i, 0, GP_ELEMENTS.length - 1);
+  }
+  const gpJson = (k) => { try { return JSON.parse(lsGet(k) || 'null'); } catch (e) { return null; } };
+
+  // English names of the site's characters and weapons, both ways.
+  function gpNames(hub) {
+    const pp = SITE.pageProps() || {};
+    const ns = pp.__namespaces || {};
+    const out = { lang: pp.__lang, char: {}, weapon: {}, charId: {}, weaponId: {} };
+    for (const [kind, db, dict] of [['char', hub.characters, ns.characters], ['weapon', hub.weapons, ns.weapons]]) {
+      for (const it of Object.values(db || {})) {
+        if (!it) continue;
+        const name = it.id === GP_TRAVELER && kind === 'char' ? 'Traveler' : (dict || {})[it.name];
+        if (!name) continue;
+        out[kind][it.id] = name;
+        out[kind + 'Id'][gpNorm(name)] = it.id;
+      }
+    }
+    return out;
+  }
+  // Material id ↔ GOOD key.
+  function gpGoods(hub) {
+    const byId = {}, byGood = {};
+    for (const m of Object.values(hub.materials || (SITE.pageProps() || {}).materials || {})) {
+      if (!m || !m.good) continue;
+      byId[m.id] = m.good;
+      byGood[m.good] = m.id;
+    }
+    return { byId, byGood };
+  }
+
+  // The ref of a custom card ("custom:character:Pingmo", then "…#2" for a second one
+  // of the same name). `seen` counts names as the planner is walked.
+  function gpCustomRef(isW, name, seen) {
+    const base = `custom:${isW ? 'weapon' : 'character'}:${name}`;
+    seen[base] = (seen[base] || 0) + 1;
+    return seen[base] === 1 ? base : `${base}#${seen[base]}`;
+  }
+  // Where Sections files a custom card: by name, as the card shows it ("char:Pingmo",
+  // "weapon:My Sword#2"; an image Sections can't place files it under "item:").
+  function gpCustomSectionKeys(isW, name, n) {
+    const tail = n > 1 ? `#${n}` : '';
+    return [`${isW ? 'weapon' : 'char'}:${name}${tail}`, `item:${name}${tail}`];
+  }
+
+  // The Sections key a planned card is filed under (null if it has none).
+  function gpTargetSectionKey(t) {
+    return t.id !== null ? `e:${t.id}` : t.custom ? gpCustomSectionKeys(t.type === 1, t.name, 1)[0] : null;
+  }
+
+  // ---- Export ----
+  function gpExport() {
+    const hub = gpHub();
+    if (!hub) return { error: 'Could not read the planner. Open the planner page, wait for the cards, and try again.' };
+    const names = gpNames(hub);
+    const warn = [];
+    if (names.lang && names.lang !== 'en') warn.push('The site isn’t in English, so names may not match in the app. Switch Genshin Center to English first.');
+    const lv = (x) => gpClamp((+x || 0) + 1, 1, 90);
+    const tal = (t) => [0, 1, 2].map(k => gpClamp((+((t || [])[k]) || 0) + 1, 1, 10));
+    const shown = gpShownElement();
+    const customGoods = gpGoods(hub);
+    const customSeen = {};
+    const cards = [];
+    for (const e of hub.selection) {
+      if (!e || (e.type !== 0 && e.type !== 1)) continue;
+      const isW = e.type === 1;
+      const g = e.data || {};
+      if (e.custom) {
+        // Custom cards: what the app needs to make one (materials by GOOD key).
+        const c = (e.current && e.current.data) || {};
+        const it = e.item || {};
+        const goodsOf = (ids) => [...new Set((ids || []).map(id => customGoods.byId[id]).filter(Boolean))];
+        // Custom cards have no id: the nth custom card of its kind and name.
+        const cref = gpCustomRef(isW, it.name || 'Custom', customSeen);
+        const card = { ref: cref, kind: isW ? 'weapon' : 'character', name: it.name || 'Custom', custom: true,
+          owned: c.obtained !== false, paused: !!g.paused,
+          current: { level: lv(c.level), ascension: gpClamp(c.ascension, 0, 6) }, goal: { level: lv(g.level), ascension: gpClamp(g.ascension, 0, 6) } };
+        if (isW) {
+          card.current.refinement = gpClamp(c.refinement || 1, 1, 5);
+          card.spec = { rarity: +it.stars || 4, weaponType: it.type || undefined, materials: goodsOf(it.mats) };
+        } else {
+          card.current.talents = tal(c.talents);
+          card.current.constellation = gpClamp(c.constellation, 0, 6);
+          card.goal.talents = tal(g.talents);
+          const el = String(it.img || '').replace(/p$/, '');
+          card.spec = { rarity: +it.stars || 4, element: GP_ELEMENTS.includes(el) ? el : undefined, materials: goodsOf([...(it.mats || []), ...(it.talent || [])]) };
+        }
+        cards.push(card);
+        continue;
+      }
+      const cur = hub.itemList[e.id] && hub.itemList[e.id].data;
+      const name = names[isW ? 'weapon' : 'char'][e.itemId];
+      if (!cur || !name) { warn.push(`A card (${isW ? 'weapon' : 'character'} #${e.itemId}) couldn’t be read and was left out.`); continue; }
+      const base = { ref: `gc:${e.id}`, kind: isW ? 'weapon' : 'character', name, custom: false, owned: cur.obtained !== false, paused: !!g.paused };
+      const lvl = { level: lv(cur.level), ascension: gpClamp(cur.ascension, 0, 6) };
+      const glv = { level: lv(g.level), ascension: gpClamp(g.ascension, 0, 6) };
+      if (isW) {
+        cards.push(Object.assign(base, { current: Object.assign(lvl, { refinement: gpClamp(cur.refinement || 1, 1, 5) }), goal: glv }));
+      } else if (e.itemId === GP_TRAVELER || gpNested(cur.talents)) {
+        // One card per element the Traveler uses (the shown one always).
+        const ct = gpNested(cur.talents) ? cur.talents : [], gt = gpNested(g.talents) ? g.talents : [];
+        const cons = (k) => gpClamp(Array.isArray(cur.constellation) ? cur.constellation[k] : (k === shown ? cur.constellation : 0), 0, 6);
+        GP_ELEMENTS.forEach((el, k) => {
+          const used = k === shown || [ct[k], gt[k]].some(t => Array.isArray(t) && t.some(x => +x > 0)) || cons(k) > 0;
+          if (!used) return;
+          cards.push(Object.assign({}, base, { name: 'Traveler', element: el,
+            current: Object.assign({}, lvl, { talents: tal(ct[k]), constellation: cons(k) }),
+            goal: Object.assign({}, glv, { talents: tal(gt[k]) }) }));
+        });
+      } else {
+        cards.push(Object.assign(base, { current: Object.assign(lvl, { talents: tal(cur.talents), constellation: gpClamp(cur.constellation, 0, 6) }),
+          goal: Object.assign(glv, { talents: tal(g.talents) }) }));
+      }
+    }
+    const goods = gpGoods(hub);
+    const inventory = {};
+    for (const [id, good] of Object.entries(goods.byId)) inventory[good] = Math.max(0, Math.round(+(hub.inventory || {})[id] || 0));
+    const options = {};
+    for (const [mine, site] of GP_OPTIONS) if (hub.options && hub.options[site] !== undefined) options[mine] = hub.options[site];
+    options.adventureRank60 = !!SETTINGS.ar60;
+    // Toolkit data: sections by card, the artifact builds of this profile,
+    // and the browser-wide settings as they are.
+    const toolkit = {};
+    const secStore = gpJson('gc-section-organizer-v2');
+    const sp = secStore && secStore.profiles && secStore.profiles[gpSectionsProfile()];
+    if (sp && Array.isArray(sp.sections)) {
+      // Cards are filed by id ("e:<id>"); older entries by name ("char:Bennett",
+      // "weapon:Amos' Bow#2", counted in planner order).
+      const as = sp.assignments || {};
+      const secOf = {};
+      const counts = {};
+      const cseen = {};
+      for (const e of hub.selection) {
+        if (!e || (e.type !== 0 && e.type !== 1)) continue;
+        if (e.custom) {
+          const nm = (e.item && e.item.name) || 'Custom';
+          const ref = gpCustomRef(e.type === 1, nm, cseen);
+          const n = cseen[`custom:${e.type === 1 ? 'weapon' : 'character'}:${nm}`];
+          const sec = gpCustomSectionKeys(e.type === 1, nm, n).map(k => as[k]).find(Boolean);
+          if (sec) secOf[ref] = sec;
+          continue;
+        }
+        const name = names[e.type === 1 ? 'weapon' : 'char'][e.itemId];
+        const base = `${e.type === 1 ? 'weapon' : 'char'}:${e.itemId === GP_TRAVELER ? ((hub.characters[GP_TRAVELER] && ((SITE.strings('characters') || {})[hub.characters[GP_TRAVELER].name])) || 'Traveler') : name}`;
+        counts[base] = (counts[base] || 0) + 1;
+        const legacy = counts[base] === 1 ? base : `${base}#${counts[base]}`;
+        const sec = as[`e:${e.id}`] || as[legacy];
+        if (sec) secOf[`gc:${e.id}`] = sec;
+      }
+      toolkit.sections = sp.sections.map(s => ({ name: s.name, color: s.color, collapsed: !!s.collapsed,
+        cards: Object.keys(secOf).filter(r => secOf[r] === s.id) }));
+    }
+    const art = gpJson('gc-artifacts-v2');
+    const ap = art && art.profiles && art.profiles[gpArtifactsProfile()];
+    if (ap) toolkit.artifacts = ap;
+    for (const [k, store] of GP_TOOLKIT_KEYS) { const v = gpJson(store); if (v !== null) toolkit[k] = v; }
+    return { warn, file: { gpsync: GP_VERSION, source: `Genshin Center Toolkit ${VERSION}`, at: new Date().toISOString(),
+      site: { version: '', profile: gpProfileName() }, cards, inventory, options, toolkit } };
+  }
+  function gpDownload() {
+    const r = gpExport();
+    if (r.error) { notifyBad(r.error); return; }
+    const d = new Date(), stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const prof = (r.file.site.profile || 'planner').replace(/[^A-Za-z0-9_-]+/g, '_');
+    const blob = new Blob([JSON.stringify(r.file, null, 1)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `genshin-planner-${prof}-${stamp}.gpsync.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    const n = r.file.cards.length;
+    notify(`Exported ${n} card${n === 1 ? '' : 's'} for Genshin Planner.${r.warn.length ? '\n' + r.warn.join('\n') : ''}`, r.warn.length > 0);
+  }
+
+  // ---- Import ----
+  function gpParse(raw) {
+    let f;
+    try { f = JSON.parse(String(raw || '').trim()); } catch (e) { return { error: 'That isn’t a Genshin Planner file: it isn’t valid JSON.' }; }
+    if (!f || typeof f !== 'object' || typeof f.gpsync !== 'number') return { error: 'That isn’t a Genshin Planner export. In the app, use File → Export for Genshin Center.' };
+    if (f.gpsync > GP_VERSION) return { error: 'That file comes from a newer Genshin Planner. Update the Toolkit and try again.' };
+    if (f.gpsync < 1 || !Array.isArray(f.cards)) return { error: 'That Genshin Planner file is damaged. Nothing was imported.' };
+    return { file: f };
+  }
+  // The Edit form's values for a card as it is now.
+  function gpFormOf(hub, entry) {
+    const cur = (hub.itemList[entry.id] || {}).data || {};
+    const g = entry.data || {};
+    const n = { id: entry.id, obtained: cur.obtained !== false, currentLevel: cur.level || 0, desiredLevel: g.level || 0,
+      currentAscension: cur.ascension || 0, desiredAscension: g.ascension || 0 };
+    if (entry.type === 1) { n.refinement = cur.refinement || 1; n.event = g.event; }
+    else { n.constellation = gpCopy(cur.constellation) || 0; n.currentTalents = gpCopy(cur.talents) || [0, 0, 0]; n.desiredTalents = gpCopy(g.talents) || [0, 0, 0]; }
+    return n;
+  }
+  function gpSame(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+  // A new custom character for Genshin Center from the app's spec, built the way the
+  // site's own Custom window builds one: each material family from its lowest tier.
+  function gpCustomItem(c, isW) {
+    const sp = c.spec;
+    if (!sp || sp.complete === false || !Array.isArray(sp.materials)) return null;
+    const pp = SITE.pageProps() || {};
+    const mats = pp.materials || {};
+    const prev = {};
+    for (const m of Object.values(mats)) if (m && m.next) prev[m.next] = m.id;
+    const root = (id) => { let x = id; for (let k = 0; k < 6 && prev[x]; k++) x = prev[x]; return x; };
+    const chain = (id) => { const out = []; let x = id; for (let k = 0; k < 6 && x && mats[x]; k++) { out.push(mats[x].id); x = mats[x].next; } return out; };
+    const goods = gpGoods({ materials: mats });
+    const picked = sp.materials.map(g => goods.byGood[g]).filter(id => id !== undefined).map(id => mats[id]).filter(Boolean);
+    const pick = (test) => { const m = picked.find(test); return m ? root(m.id) : null; };
+    if (isW) {
+      const common = pick(m => m.category === 'world' && m.filter === 2), elite = pick(m => m.category === 'world' && m.filter === 3),
+        domain = pick(m => m.category === 'domains' && m.filter === 5);
+      const wt = String(sp.weaponType || '').toLowerCase();
+      if ([common, elite, domain].some(x => x === null) || !['sword', 'claymore', 'polearm', 'bow', 'catalyst'].includes(wt)) return null;
+      return { name: c.name, type: wt, img: wt, mats: [...chain(common), ...chain(elite), ...chain(domain)], stars: gpClamp(sp.rarity || 4, 3, 5), custom: true };
+    }
+    const common = pick(m => m.category === 'world' && m.filter === 2), local = pick(m => m.category === 'local'), gem = pick(m => m.category === 'gem'),
+      boss = pick(m => m.category === 'boss'), book = pick(m => m.category === 'domains' && m.filter === 8), weekly = pick(m => m.category === 'weekly');
+    if ([common, local, gem, boss, book, weekly].some(x => x === null)) return null;
+    const el = String(sp.element || '').toLowerCase();
+    return { name: c.name, img: GP_ELEMENTS.includes(el) ? `${el}p` : 'unknown', mats: [...chain(common), ...chain(local), ...chain(gem), ...chain(boss)],
+      stars: gpClamp(sp.rarity || 5, 4, 5), talent: [...chain(common), ...chain(book), ...chain(weekly), 10147],
+      abilities: [{ name: 'Attack' }, { name: 'Skill' }, { name: 'Burst' }], custom: true };
+  }
+
+  // What the file would change, without changing anything.
+  function gpPlan(file) {
+    const hub = gpHub();
+    if (!hub) return { error: 'Could not read the planner. Open the planner page, wait for the cards, and try again.' };
+    const names = gpNames(hub);
+    const lv0 = (x) => gpClamp((+x || 1) - 1, 0, 89);
+    const tal0 = (t) => [0, 1, 2].map(k => gpClamp((+((t || [])[k]) || 1) - 1, 0, 9));
+    const sel = hub.selection;
+    const byId = new Map();
+    sel.forEach((e, i) => { if (e && !e.custom && e.id !== undefined) byId.set(String(e.id), i); });
+    const used = new Set();
+    const targets = [];          // one per site card touched, in file order
+    const byTarget = new Map();  // index or 'new:<n>' → target
+    const unmatched = [];
+    const refTo = new Map();     // file ref → target
+    let newN = 0;
+    for (const c of file.cards) {
+      if (!c || !c.current || !c.goal) continue;
+      const isW = c.kind === 'weapon';
+      const label = c.element ? `${c.name} (${c.element})` : c.name;
+      if (c.custom) {
+        // Custom characters and weapons: the one of the same name, or a new one from the app's spec.
+        const ty = isW ? 1 : 0;
+        const i = sel.findIndex((e, k) => e && e.custom && e.type === ty && !used.has(k) && gpNorm(e.item && e.item.name) === gpNorm(c.name));
+        let item = i >= 0 ? sel[i].item : gpCustomItem(c, isW);
+        if (!item) { unmatched.push(`${label} (custom: pick every material in the app first)`); continue; }
+        const entry = i >= 0 ? sel[i] : null;
+        const cur0 = (entry && entry.current && entry.current.data) || {};
+        const g0 = (entry && entry.data) || {};
+        const base0 = { obtained: cur0.obtained !== false, currentLevel: cur0.level || 0, desiredLevel: g0.level || 0,
+          currentAscension: cur0.ascension || 0, desiredAscension: g0.ascension || 0 };
+        const before = !entry ? null : isW ? Object.assign(base0, { refinement: cur0.refinement || 1, event: !!g0.event })
+          : Object.assign(base0, { constellation: cur0.constellation || 0, currentTalents: gpCopy(cur0.talents) || [0, 0, 0], desiredTalents: gpCopy(g0.talents) || [0, 0, 0] });
+        const curL = lv0(c.current.level), curA = gpClamp(c.current.ascension, 0, 6), curT = tal0(c.current.talents);
+        // Same key order as `before`, so an unchanged card compares equal.
+        const n = { obtained: c.owned !== false, currentLevel: curL, desiredLevel: Math.max(curL, lv0(c.goal.level)),
+          currentAscension: curA, desiredAscension: Math.max(curA, gpClamp(c.goal.ascension, 0, 6)) };
+        if (isW) Object.assign(n, { refinement: gpClamp(c.current.refinement || 1, 1, 5), event: before ? before.event : false });
+        else Object.assign(n, { constellation: gpClamp(c.current.constellation, 0, 6), currentTalents: curT,
+          desiredTalents: tal0(c.goal.talents).map((x, k) => Math.max(x, curT[k])) });
+        const key = entry ? i : `new:${newN++}`;
+        const t = { key, index: entry ? i : null, id: null, custom: true, type: ty, itemId: null, name: c.name, item,
+          before, n, beforePaused: entry ? !!g0.paused : false, paused: !!c.paused, elements: [] };
+        if (entry) used.add(i);
+        byTarget.set(key, t);
+        targets.push(t);
+        continue;
+      }
+      const itemId = names[isW ? 'weaponId' : 'charId'][gpNorm(c.name)];
+      if (itemId === undefined) { unmatched.push(label); continue; }
+      const isTrav = !isW && itemId === GP_TRAVELER;
+      const elIdx = isTrav ? GP_ELEMENTS.indexOf(String(c.element || '').toLowerCase()) : -1;
+      if (isTrav && elIdx < 0) { unmatched.push(label); continue; }
+      // Which site card: the one it came from, else the same character or weapon not yet used.
+      let key = null;
+      const ref = String(c.ref || '');
+      if (ref.startsWith('gc:') && byId.has(ref.slice(3))) {
+        const i = byId.get(ref.slice(3));
+        if (sel[i].itemId === itemId && sel[i].type === (isW ? 1 : 0)) key = i;
+      }
+      if (key === null && isTrav) { for (const t of targets) if (t.itemId === GP_TRAVELER) { key = t.key; break; } }
+      if (key === null) {
+        const i = sel.findIndex((e, k) => e && !e.custom && e.itemId === itemId && e.type === (isW ? 1 : 0) && !used.has(k));
+        if (i >= 0) key = i;
+      }
+      if (key !== null && typeof key === 'number' && used.has(key) && !(isTrav && byTarget.has(key))) key = null;
+      if (key === null) key = `new:${newN++}`;
+      let t = byTarget.get(key);
+      if (!t) {
+        const entry = typeof key === 'number' ? sel[key] : null;
+        const before = entry ? gpFormOf(hub, entry) : null;
+        t = { key, index: entry ? key : null, id: entry ? entry.id : null, type: isW ? 1 : 0, itemId, name: isTrav ? 'Traveler' : c.name,
+          before, beforePaused: entry ? !!(entry.data && entry.data.paused) : false, paused: !!c.paused, elements: [] };
+        const n = before ? gpCopy(before) : { obtained: true, currentLevel: 0, desiredLevel: 0, currentAscension: 0, desiredAscension: 0 };
+        n.obtained = c.owned !== false;
+        n.currentLevel = lv0(c.current.level);
+        n.desiredLevel = Math.max(n.currentLevel, lv0(c.goal.level));
+        n.currentAscension = gpClamp(c.current.ascension, 0, 6);
+        n.desiredAscension = Math.max(n.currentAscension, gpClamp(c.goal.ascension, 0, 6));
+        if (isW) {
+          n.refinement = gpClamp(c.current.refinement || 1, 1, 5);
+          if (!before) n.event = false;
+        } else if (isTrav) {
+          const blank = () => GP_ELEMENTS.map(() => [0, 0, 0]);
+          if (!gpNested(n.currentTalents)) n.currentTalents = blank();
+          if (!gpNested(n.desiredTalents)) n.desiredTalents = blank();
+          if (!before) n.constellation = GP_ELEMENTS.map(() => 0);
+        }
+        t.n = n;
+        if (entry) used.add(key);
+        byTarget.set(key, t);
+        targets.push(t);
+      }
+      if (!isW) {
+        if (isTrav) {
+          t.n.currentTalents[elIdx] = tal0(c.current.talents);
+          t.n.desiredTalents[elIdx] = tal0(c.goal.talents).map((x, k) => Math.max(x, t.n.currentTalents[elIdx][k]));
+          const cons = gpClamp(c.current.constellation, 0, 6);
+          if (Array.isArray(t.n.constellation)) t.n.constellation[elIdx] = cons;
+          else if (elIdx === gpShownElement()) t.n.constellation = cons;
+          t.elements.push(GP_ELEMENTS[elIdx]);
+        } else {
+          t.n.constellation = gpClamp(c.current.constellation, 0, 6);
+          t.n.currentTalents = tal0(c.current.talents);
+          t.n.desiredTalents = tal0(c.goal.talents).map((x, k) => Math.max(x, t.n.currentTalents[k]));
+        }
+      }
+      if (ref) refTo.set(ref, t);
+    }
+    for (const t of targets) t.edit = !t.before || !gpSame(t.before, t.n);
+    // Order and pause: the file's order first, then the site's other cards as they are.
+    const keepOrder = targets.filter(t => t.index !== null).map(t => t.index);
+    const others = sel.map((e, i) => i).filter(i => !used.has(i));
+    const orderChanged = !gpSame(keepOrder.concat(others), sel.map((e, i) => i));
+    const pauseChanges = targets.filter(t => t.index !== null && !t.custom && t.paused !== t.beforePaused).length;
+    // Inventory.
+    const goods = gpGoods(hub);
+    const inv = {};
+    let unknownGoods = 0;
+    for (const [good, v] of Object.entries(file.inventory || {})) {
+      const id = goods.byGood[good];
+      if (id === undefined) { unknownGoods++; continue; }
+      const want = Math.max(0, Math.round(+v || 0));
+      if (want !== Math.round(+(hub.inventory || {})[id] || 0)) inv[id] = want;
+    }
+    // Options.
+    const opts = {};
+    const fo = file.options || {};
+    for (const [mine, site] of GP_OPTIONS) {
+      if (fo[mine] === undefined || fo[mine] === null) continue;
+      const v = typeof fo[mine] === 'boolean' ? fo[mine] : Math.round(+fo[mine]);
+      if (hub.options[site] !== v) opts[site] = v;
+    }
+    // Toolkit data (written last; the page reloads after).
+    const tk = file.toolkit && typeof file.toolkit === 'object' ? file.toolkit : {};
+    const toolkit = {};
+    for (const [k, store] of GP_TOOLKIT_KEYS) {
+      let v = tk[k];
+      if (k === 'scriptOptions' && typeof fo.adventureRank60 === 'boolean' && fo.adventureRank60 !== !!(v || SETTINGS).ar60) {
+        v = Object.assign({}, v || gpJson(store) || SETTINGS, { ar60: fo.adventureRank60 });
+      }
+      if (v === undefined || v === null || typeof v !== 'object') continue;
+      if (!gpSame(v, gpJson(store))) toolkit[store] = v;
+    }
+    const art = gpJson('gc-artifacts-v2');
+    if (tk.artifacts && typeof tk.artifacts === 'object' && !gpSame(tk.artifacts, art && art.profiles && art.profiles[gpArtifactsProfile()])) toolkit.artifacts = tk.artifacts;
+    let sections = Array.isArray(tk.sections) ? tk.sections.filter(s => s && typeof s.name === 'string') : null;
+    if (sections) {
+      // Unchanged if every section and every placed card already match.
+      const st = gpJson('gc-section-organizer-v2');
+      const sp = (st && st.profiles && st.profiles[gpSectionsProfile()]) || { sections: [], assignments: {} };
+      const cur = (sp.sections || []).map(s => ({ name: s.name, color: s.color, collapsed: !!s.collapsed }));
+      const want = sections.map(s => ({ name: s.name, color: s.color, collapsed: !!s.collapsed }));
+      const placedOk = sections.every(s => (s.cards || []).every(ref => {
+        const t = refTo.get(ref);
+        const k = t && gpTargetSectionKey(t);
+        if (!k) return !t;
+        const sec = (sp.sections || []).find(x => x.id === (sp.assignments || {})[k]);
+        return !!sec && sec.name === s.name;
+      }));
+      const filePlaced = new Set();
+      for (const s of sections) for (const ref of s.cards || []) { const t = refTo.get(ref); const k = t && gpTargetSectionKey(t); if (k) filePlaced.add(k); }
+      const removedOk = targets.every(t => { const k = gpTargetSectionKey(t); return !k || filePlaced.has(k) || !(sp.assignments || {})[k]; });
+      if (gpSame(cur, want) && placedOk && removedOk) sections = null;
+    }
+    return { hub, names, targets, refTo, unmatched, orderChanged, pauseChanges, inv, unknownGoods, opts, toolkit, sections,
+      total: sel.length, siteOnly: others.length, profile: gpProfileName(), fileProfile: (file.site && file.site.profile) || '' };
+  }
+
+  function gpDescribe(p) {
+    const edits = p.targets.filter(t => t.edit && t.before), adds = p.targets.filter(t => !t.before);
+    const same = p.targets.length - edits.length - adds.length;
+    const lines = [];
+    if (p.fileProfile && p.profile && p.fileProfile.toLowerCase() !== p.profile.toLowerCase()) {
+      lines.push(`⚠ This file is from the app’s profile “${p.fileProfile}”, but the open Genshin Center profile is “${p.profile}”.`, '');
+    }
+    const list = (ts) => ts.slice(0, 10).map(t => `  • ${t.name}${t.elements.length ? ` (${t.elements.join(', ')})` : ''}`).concat(ts.length > 10 ? [`  … and ${ts.length - 10} more`] : []);
+    if (edits.length) lines.push(`Update ${edits.length} card${edits.length === 1 ? '' : 's'}:`, ...list(edits));
+    if (adds.length) lines.push(`Add ${adds.length} card${adds.length === 1 ? '' : 's'}:`, ...list(adds));
+    if (same) lines.push(`${same} card${same === 1 ? '' : 's'} already match.`);
+    if (p.pauseChanges) lines.push(`Pause or resume ${p.pauseChanges} card${p.pauseChanges === 1 ? '' : 's'}.`);
+    if (p.orderChanged) lines.push('Put the cards in the app’s priority order.');
+    if (p.siteOnly) lines.push(`${p.siteOnly} card${p.siteOnly === 1 ? '' : 's'} only on Genshin Center stay, after the others.`);
+    const ni = Object.keys(p.inv).length;
+    if (ni) lines.push(`Change ${ni} inventory amount${ni === 1 ? '' : 's'}.`);
+    const no = Object.keys(p.opts).length;
+    if (no) lines.push(`Change ${no} planner option${no === 1 ? '' : 's'}: ${Object.keys(p.opts).join(', ')}.`);
+    const nt = Object.keys(p.toolkit).length + (p.sections ? 1 : 0);
+    if (nt) lines.push(`Replace this profile’s Toolkit data (${[p.sections ? 'sections' : '', ...Object.keys(p.toolkit).map(k => k.replace(/^gc-|-v\d$/g, ''))].filter(Boolean).join(', ')}), then reload the page.`);
+    if (p.unmatched.length) lines.push('', `Not matched, skipped (${p.unmatched.length}): ${p.unmatched.slice(0, 12).join(', ')}${p.unmatched.length > 12 ? ', …' : ''}`);
+    if (p.unknownGoods) lines.push(`${p.unknownGoods} material${p.unknownGoods === 1 ? '' : 's'} not on Genshin Center, skipped.`);
+    const nothing = !edits.length && !adds.length && !p.pauseChanges && !p.orderChanged && !ni && !no && !nt;
+    return { lines, nothing, edits, adds };
+  }
+
+  // Wait for the planner to re-render after a change, then return the fresh hub.
+  async function gpSettle(prevSel, test, ms) {
+    const end = Date.now() + (ms || 8000);
+    while (Date.now() < end) {
+      await new Promise(r => setTimeout(r, 80));
+      const h = gpHub();
+      if (h && h.selection !== prevSel && (!test || test(h))) return h;
+    }
+    return null;
+  }
+
+  async function gpApply(p, file) {
+    const undo = { at: new Date().toISOString(), profile: p.profile, edits: [], added: [], order: null, inv: {}, opts: {}, storage: {} };
+    let hub = p.hub;
+    const fail = (msg) => { gpSaveUndo(undo); return msg; };
+    let step = 0;
+    const work = p.targets.filter(t => t.edit).length;
+    for (const t of p.targets) {
+      if (!t.edit) continue;
+      step++;
+      if (step % 5 === 1) notify(`Importing… ${step} of ${work}`);
+      const prev = hub.selection;
+      if (t.custom) {
+        const n = gpCopy(t.n);
+        if (t.before) {
+          const i = prev.findIndex(e => e && e.custom && e.type === t.type && gpNorm(e.item && e.item.name) === gpNorm(t.name));
+          if (i < 0 || typeof hub.editCustomItem !== 'function') return fail(`${t.name}’s custom card couldn’t be changed. ${step - 1} of ${work} changes were made.`);
+          undo.customEdits = undo.customEdits || [];
+          undo.customEdits.push({ name: t.name, type: t.type, item: prev[i].item, n: t.before });
+          hub.editCustomItem(n, t.type, prev[i].item, i, () => {});
+          hub = await gpSettle(prev);
+        } else {
+          if (typeof hub.addCustomItem !== 'function') return fail(`Custom cards can’t be added here. ${step - 1} of ${work} changes were made.`);
+          hub.addCustomItem(n, t.type, t.item, () => {});
+          hub = await gpSettle(prev, h => h.selection.length > prev.length, 20000);
+          if (hub) { undo.customAdded = undo.customAdded || []; undo.customAdded.push({ name: t.name, type: t.type }); }
+        }
+        if (!hub) return fail(`Genshin Center didn’t respond while saving ${t.name}. ${step - 1} of ${work} changes were made; check the planner, then use Undo import if needed.`);
+        continue;
+      }
+      if (t.before) {
+        const i = prev.findIndex(e => e && !e.custom && String(e.id) === String(t.id));
+        if (i < 0) return fail(`${t.name}’s card disappeared while importing. ${step - 1} of ${work} changes were made.`);
+        const n = gpCopy(t.n);
+        n.id = prev[i].id;
+        undo.edits.push({ id: t.id, type: t.type, itemId: t.itemId, n: t.before });
+        hub.editItem(n, t.type, t.itemId, i, () => {});
+        hub = await gpSettle(prev);
+      } else {
+        const n = gpCopy(t.n);
+        delete n.id;
+        hub.addItem(n, t.type, t.itemId, () => {});
+        hub = await gpSettle(prev, h => h.selection.length > prev.length, 20000);
+        if (hub) { t.id = hub.selection[hub.selection.length - 1].id; undo.added.push(t.id); }
+      }
+      if (!hub) return fail(`Genshin Center didn’t respond while saving ${t.name}. ${step - 1} of ${work} changes were made; check the planner, then use Undo import if needed.`);
+    }
+    // Order and pause, in one go, checked to hold exactly the same cards.
+    {
+      const sel = hub.selection;
+      const idOf = (e) => (e && !e.custom ? String(e.id) : null);
+      const want = p.targets.map(t => (t.id === null ? null : String(t.id))).filter(Boolean);
+      const picked = new Set(), next = [];
+      for (const id of want) {
+        const i = sel.findIndex((e, k) => idOf(e) === id && !picked.has(k));
+        if (i >= 0) { picked.add(i); next.push(gpCopy(sel[i])); }
+      }
+      sel.forEach((e, k) => { if (!picked.has(k)) next.push(gpCopy(e)); });
+      for (const t of p.targets) {
+        const e = next.find(x => idOf(x) === String(t.id));
+        if (e && e.data && !!e.data.paused !== t.paused) e.data.paused = t.paused;
+      }
+      const sig = (arr) => arr.map(e => JSON.stringify(Object.assign({}, e, { data: Object.assign({}, e.data, { paused: undefined }) }))).sort().join('\n');
+      if (sig(next) !== sig(sel)) return fail('The card order couldn’t be checked, so it wasn’t changed. Card changes were made.');
+      if (!gpSame(next, sel)) {
+        undo.order = sel.map(e => ({ id: idOf(e), paused: !!(e.data && e.data.paused) }));
+        hub.setSelection(next);
+        hub = await gpSettle(sel) || gpHub();
+      }
+    }
+    if (Object.keys(p.inv).length) {
+      const before = hub.inventory || {};
+      for (const id of Object.keys(p.inv)) undo.inv[id] = before[id] || 0;
+      hub.setInventory(Object.assign({}, before, p.inv), true);
+      await new Promise(r => setTimeout(r, 300));
+      hub = gpHub() || hub;
+    }
+    if (Object.keys(p.opts).length) {
+      for (const k of Object.keys(p.opts)) undo.opts[k] = hub.options[k];
+      hub.setOptions(Object.assign({}, hub.options, p.opts));
+      await new Promise(r => setTimeout(r, 300));
+    }
+    // Toolkit data: straight to storage, then reload so every part reads it.
+    const writes = {};
+    for (const [store, v] of Object.entries(p.toolkit)) {
+      if (store === 'artifacts') continue;
+      writes[store] = JSON.stringify(v);
+    }
+    if (p.toolkit.artifacts) {
+      const art = gpJson('gc-artifacts-v2') || { profiles: {} };
+      art.profiles = art.profiles || {};
+      art.profiles[gpArtifactsProfile()] = p.toolkit.artifacts;
+      writes['gc-artifacts-v2'] = JSON.stringify(art);
+    }
+    if (p.sections) {
+      const store = gpJson('gc-section-organizer-v2') || { version: 2, profiles: {} };
+      store.profiles = store.profiles || {};
+      const key = gpSectionsProfile();
+      const old = store.profiles[key] || { sections: [], assignments: {} };
+      const sections = p.sections.map((s, i) => {
+        const was = (old.sections || []).find(x => x.name === s.name);
+        return { id: was ? was.id : `s${Date.now().toString(36)}${i}`, name: s.name,
+          color: /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : (was ? was.color : '#90a4ae'), collapsed: !!s.collapsed };
+      });
+      const assignments = {};
+      const ids = new Set(sections.map(s => s.id));
+      for (const [k, v] of Object.entries(old.assignments || {})) {
+        const sec = (old.sections || []).find(x => x.id === v);
+        const now = sec && sections.find(x => x.name === sec.name);
+        if (now && ids.has(now.id)) assignments[k] = now.id;
+      }
+      // Cards the file places win over what was there.
+      // Custom cards have no id: Sections files them by name.
+      const keysOf = (t) => t.id !== null ? [`e:${t.id}`] : t.custom ? gpCustomSectionKeys(t.type === 1, t.name, 1) : [];
+      // (The first key is where a card is filed; the rest are cleared.)
+      for (const t of p.targets) for (const k of keysOf(t)) delete assignments[k];
+      p.sections.forEach((s, i) => {
+        for (const ref of s.cards || []) {
+          const t = p.refTo.get(ref);
+          const k = t && keysOf(t)[0];
+          if (k) assignments[k] = sections[i].id;
+        }
+      });
+      store.profiles[key] = Object.assign({}, old, { sections, assignments });
+      writes['gc-section-organizer-v2'] = JSON.stringify(store);
+    }
+    for (const [k, v] of Object.entries(writes)) if (lsGet(k) !== v) undo.storage[k] = lsGet(k);
+    if (undo.edits.length || undo.added.length || (undo.customEdits || []).length || (undo.customAdded || []).length || undo.order || Object.keys(undo.inv).length || Object.keys(undo.opts).length || Object.keys(undo.storage).length) gpSaveUndo(undo);
+    if (Object.keys(undo.storage).length) {
+      try { for (const k of Object.keys(undo.storage)) localStorage.setItem(k, writes[k]); }
+      catch (e) { return 'The planner was updated, but the browser refused to save the Toolkit data (storage full or blocked).'; }
+      try { sessionStorage.setItem(GP_FLAG, '1'); } catch (e) { /* ignore */ }
+      location.reload();
+      return null;
+    }
+    notify('Imported from Genshin Planner.', false, { label: 'Undo', fn: gpUndo });
+    return null;
+  }
+  function gpSaveUndo(undo) {
+    try { localStorage.setItem(GP_UNDO_KEY, JSON.stringify(undo)); } catch (e) { /* ignore */ }
+  }
+  const gpCanUndo = () => !!lsGet(GP_UNDO_KEY);
+
+  async function gpImport(raw) {
+    if (gpBusy) { notifyBad('An import is already running.'); return; }
+    const r = gpParse(raw);
+    if (r.error) { notifyBad(r.error); return; }
+    const p = gpPlan(r.file);
+    if (p.error) { notifyBad(p.error); return; }
+    const d = gpDescribe(p);
+    if (d.nothing) { notify(`Nothing to change: Genshin Center already matches the file.${p.unmatched.length ? `\n${p.unmatched.length} card(s) not matched.` : ''}`); return; }
+    const when = r.file.at ? new Date(r.file.at) : null;
+    const body = [`From ${r.file.source || 'Genshin Planner'}${when && !isNaN(when) ? `, ${when.toLocaleString()}` : ''}. Into the profile open now${p.profile ? ` (“${p.profile}”)` : ''}:`, '',
+      ...d.lines, '', 'Cards on Genshin Center that aren’t in the file are never removed. You can undo this.'].join('\n');
+    if (!(await askConfirm({ title: 'Import from Genshin Planner?', body, ok: 'Import' }))) return;
+    // Check nothing moved while the preview was open.
+    const again = gpPlan(r.file);
+    if (again.error || again.targets.length !== p.targets.length || again.targets.some((t, i) => t.key !== p.targets[i].key || t.edit !== p.targets[i].edit)) {
+      notifyBad('The planner changed while this was open. Nothing was imported; try again.');
+      return;
+    }
+    gpBusy = true;
+    try {
+      const err = await gpApply(again, r.file);
+      if (err) notifyBad(err);
+    } catch (e) {
+      console.error('[gc-toolkit] import failed', e);
+      notifyBad('The import stopped part way. Check the planner; Undo import puts back what was changed.');
+    } finally { gpBusy = false; }
+  }
+
+  async function gpUndo() {
+    let u = null;
+    try { u = JSON.parse(lsGet(GP_UNDO_KEY) || 'null'); } catch (e) { u = null; }
+    if (!u) { notifyBad('There’s no import to undo.'); return; }
+    if (u.profile && gpProfileName() && u.profile !== gpProfileName()) { notifyBad(`That import went into the profile “${u.profile}”. Switch to it first.`); return; }
+    if (!(await askConfirm({ title: 'Undo the import?', body: 'Puts back the cards, order, inventory, options and Toolkit data from just before the last import from Genshin Planner. Cards it added are taken off the planner.', ok: 'Undo import' }))) return;
+    if (gpBusy) return;
+    gpBusy = true;
+    try {
+      let hub = gpHub();
+      if (!hub) { notifyBad('Could not read the planner.'); return; }
+      if (u.added.length) {
+        const gone = new Set(u.added.map(String));
+        const prev = hub.selection;
+        hub.setSelection(prev.filter(e => e.custom || !gone.has(String(e.id))));
+        hub = await gpSettle(prev) || gpHub();
+      }
+      for (const ca of u.customAdded || []) {
+        const prev = hub.selection;
+        let i = -1;
+        prev.forEach((e, k) => { if (e && e.custom && e.type === ca.type && gpNorm(e.item && e.item.name) === gpNorm(ca.name)) i = k; });
+        if (i < 0) continue;
+        hub.setSelection(prev.filter((e, k) => k !== i));
+        hub = await gpSettle(prev) || gpHub();
+      }
+      for (const ed of u.customEdits || []) {
+        const prev = hub.selection;
+        const i = prev.findIndex(e => e && e.custom && e.type === ed.type && gpNorm(e.item && e.item.name) === gpNorm(ed.name));
+        if (i < 0) continue;
+        hub.editCustomItem(gpCopy(ed.n), ed.type, ed.item, i, () => {});
+        hub = await gpSettle(prev);
+        if (!hub) { notifyBad('Genshin Center didn’t respond; the undo stopped part way.'); return; }
+      }
+      for (const ed of u.edits) {
+        const prev = hub.selection;
+        const i = prev.findIndex(e => e && !e.custom && String(e.id) === String(ed.id));
+        if (i < 0) continue;
+        hub.editItem(gpCopy(ed.n), ed.type, ed.itemId, i, () => {});
+        hub = await gpSettle(prev);
+        if (!hub) { notifyBad('Genshin Center didn’t respond; the undo stopped part way.'); return; }
+      }
+      if (u.order) {
+        const sel = hub.selection, picked = new Set(), next = [];
+        for (const o of u.order) {
+          const i = sel.findIndex((e, k) => !picked.has(k) && (o.id === null ? e.custom : !e.custom && String(e.id) === o.id));
+          if (i >= 0) { picked.add(i); const c = gpCopy(sel[i]); if (c.data) c.data.paused = o.paused; next.push(c); }
+        }
+        sel.forEach((e, k) => { if (!picked.has(k)) next.push(gpCopy(e)); });
+        if (next.length === sel.length && !gpSame(next, sel)) { hub.setSelection(next); hub = await gpSettle(sel) || gpHub(); }
+      }
+      if (Object.keys(u.inv).length) { hub.setInventory(Object.assign({}, hub.inventory, u.inv), true); await new Promise(r => setTimeout(r, 300)); hub = gpHub() || hub; }
+      if (Object.keys(u.opts).length) { hub.setOptions(Object.assign({}, hub.options, u.opts)); await new Promise(r => setTimeout(r, 300)); }
+      localStorage.removeItem(GP_UNDO_KEY);
+      if (Object.keys(u.storage).length) {
+        for (const [k, v] of Object.entries(u.storage)) lsSet(k, v);
+        location.reload();
+        return;
+      }
+      notify('Import undone.');
+    } finally { gpBusy = false; }
+  }
+  // After an import's reload: say so, with Undo.
+  try {
+    if (sessionStorage.getItem(GP_FLAG)) {
+      sessionStorage.removeItem(GP_FLAG);
+      setTimeout(() => notify('Imported from Genshin Planner.', false, { label: 'Undo', fn: gpUndo }), 1500);
+    }
+  } catch (e) { /* ignore */ }
 
   // ============================================================
   // 4. AR 60 leyline mora
@@ -7818,7 +8563,9 @@
     for (let d = 0; f && d < 6; d++, f = f.return) {
       if (f.key == null) continue;
       const k = String(f.key);
-      return /^\d+$/.test(k) ? k : null;
+      // Numbers when not signed in; cuid text ids (cm…) when signed in.
+      // Custom cards are keyed "custom<n>" by position: no id.
+      return /^(\d+|c[a-z0-9]{15,40})$/.test(k) ? k : null;
     }
     return null;
   }

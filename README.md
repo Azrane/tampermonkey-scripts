@@ -16,6 +16,7 @@ Everything for the [Genshin Center planner](https://genshin-center.com/planner) 
 - **Artifact Goals**: builds per character (set, main stats, substats) with a compact panel on each card.
 - **Craft for a character**: craft what a card counts as crafted without ascending it.
 - Second button row, scroll-wheel inventory editing, collapsible sidebar panels, an AR 60 ley line Mora option.
+- **Genshin Planner app**: on the **Backup & restore** page, export the open profile for the Genshin Planner Windows app, or import its export back. Cards (custom characters and weapons included), priority, pause, inventory, planner options and the Toolkit's own data. Importing shows what will change first, never removes cards, and can be undone. Toolkit data stays in your browser; nothing new is sent to Genshin Center beyond the planner changes themselves.
 
 ### Missing Characters & Weapons
 [Install](https://raw.githubusercontent.com/Azrane/tampermonkey-scripts/main/genshincenter.missing.user.js) · `genshincenter.missing.user.js`
