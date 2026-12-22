@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Genshin Center - Toolkit
 // @namespace    https://genshin-center.com/
-// @version      1.22.0
+// @version      1.22.1
 // @description  Adds to the Genshin Center planner: sections for your cards, a Roster table, a Materials window (weekly bosses, crafting, Resin Plan with double-reward weeks), Set Goals, Artifact Goals, Craft for a character, a second button row, scroll-wheel inventory and more. Each part can be switched on or off in "Script Options" (under "More Options" in the sidebar).
 // @author       You
 // @match        https://genshin-center.com/planner*
@@ -29,7 +29,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.22.0';
+  const VERSION = '1.22.1';
 
   // ============================================================
   // 1. Settings
@@ -1331,6 +1331,25 @@
     return { byId, byGood };
   }
 
+  // The ref of a custom card ("custom:character:Pingmo", then "…#2" for a second one
+  // of the same name). `seen` counts names as the planner is walked.
+  function gpCustomRef(isW, name, seen) {
+    const base = `custom:${isW ? 'weapon' : 'character'}:${name}`;
+    seen[base] = (seen[base] || 0) + 1;
+    return seen[base] === 1 ? base : `${base}#${seen[base]}`;
+  }
+  // Where Sections files a custom card: by name, as the card shows it ("char:Pingmo",
+  // "weapon:My Sword#2"; an image Sections can't place files it under "item:").
+  function gpCustomSectionKeys(isW, name, n) {
+    const tail = n > 1 ? `#${n}` : '';
+    return [`${isW ? 'weapon' : 'char'}:${name}${tail}`, `item:${name}${tail}`];
+  }
+
+  // The Sections key a planned card is filed under (null if it has none).
+  function gpTargetSectionKey(t) {
+    return t.id !== null ? `e:${t.id}` : t.custom ? gpCustomSectionKeys(t.type === 1, t.name, 1)[0] : null;
+  }
+
   // ---- Export ----
   function gpExport() {
     const hub = gpHub();
@@ -1342,6 +1361,7 @@
     const tal = (t) => [0, 1, 2].map(k => gpClamp((+((t || [])[k]) || 0) + 1, 1, 10));
     const shown = gpShownElement();
     const customGoods = gpGoods(hub);
+    const customSeen = {};
     const cards = [];
     for (const e of hub.selection) {
       if (!e || (e.type !== 0 && e.type !== 1)) continue;
@@ -1352,7 +1372,9 @@
         const c = (e.current && e.current.data) || {};
         const it = e.item || {};
         const goodsOf = (ids) => [...new Set((ids || []).map(id => customGoods.byId[id]).filter(Boolean))];
-        const card = { ref: '', kind: isW ? 'weapon' : 'character', name: it.name || 'Custom', custom: true,
+        // Custom cards have no id: the nth custom card of its kind and name.
+        const cref = gpCustomRef(isW, it.name || 'Custom', customSeen);
+        const card = { ref: cref, kind: isW ? 'weapon' : 'character', name: it.name || 'Custom', custom: true,
           owned: c.obtained !== false, paused: !!g.paused,
           current: { level: lv(c.level), ascension: gpClamp(c.ascension, 0, 6) }, goal: { level: lv(g.level), ascension: gpClamp(g.ascension, 0, 6) } };
         if (isW) {
@@ -1409,17 +1431,26 @@
       const as = sp.assignments || {};
       const secOf = {};
       const counts = {};
+      const cseen = {};
       for (const e of hub.selection) {
-        if (!e || e.custom || (e.type !== 0 && e.type !== 1)) continue;
+        if (!e || (e.type !== 0 && e.type !== 1)) continue;
+        if (e.custom) {
+          const nm = (e.item && e.item.name) || 'Custom';
+          const ref = gpCustomRef(e.type === 1, nm, cseen);
+          const n = cseen[`custom:${e.type === 1 ? 'weapon' : 'character'}:${nm}`];
+          const sec = gpCustomSectionKeys(e.type === 1, nm, n).map(k => as[k]).find(Boolean);
+          if (sec) secOf[ref] = sec;
+          continue;
+        }
         const name = names[e.type === 1 ? 'weapon' : 'char'][e.itemId];
         const base = `${e.type === 1 ? 'weapon' : 'char'}:${e.itemId === GP_TRAVELER ? ((hub.characters[GP_TRAVELER] && ((SITE.strings('characters') || {})[hub.characters[GP_TRAVELER].name])) || 'Traveler') : name}`;
         counts[base] = (counts[base] || 0) + 1;
         const legacy = counts[base] === 1 ? base : `${base}#${counts[base]}`;
         const sec = as[`e:${e.id}`] || as[legacy];
-        if (sec) secOf[e.id] = sec;
+        if (sec) secOf[`gc:${e.id}`] = sec;
       }
       toolkit.sections = sp.sections.map(s => ({ name: s.name, color: s.color, collapsed: !!s.collapsed,
-        cards: Object.keys(secOf).filter(id => secOf[id] === s.id).map(id => `gc:${id}`) }));
+        cards: Object.keys(secOf).filter(r => secOf[r] === s.id) }));
     }
     const art = gpJson('gc-artifacts-v2');
     const ap = art && art.profiles && art.profiles[gpArtifactsProfile()];
@@ -1652,13 +1683,14 @@
       const want = sections.map(s => ({ name: s.name, color: s.color, collapsed: !!s.collapsed }));
       const placedOk = sections.every(s => (s.cards || []).every(ref => {
         const t = refTo.get(ref);
-        if (!t || t.id === null) return !t;
-        const sec = (sp.sections || []).find(x => x.id === (sp.assignments || {})[`e:${t.id}`]);
+        const k = t && gpTargetSectionKey(t);
+        if (!k) return !t;
+        const sec = (sp.sections || []).find(x => x.id === (sp.assignments || {})[k]);
         return !!sec && sec.name === s.name;
       }));
       const filePlaced = new Set();
-      for (const s of sections) for (const ref of s.cards || []) { const t = refTo.get(ref); if (t && t.id !== null) filePlaced.add(String(t.id)); }
-      const removedOk = targets.every(t => t.id === null || filePlaced.has(String(t.id)) || !(sp.assignments || {})[`e:${t.id}`]);
+      for (const s of sections) for (const ref of s.cards || []) { const t = refTo.get(ref); const k = t && gpTargetSectionKey(t); if (k) filePlaced.add(k); }
+      const removedOk = targets.every(t => { const k = gpTargetSectionKey(t); return !k || filePlaced.has(k) || !(sp.assignments || {})[k]; });
       if (gpSame(cur, want) && placedOk && removedOk) sections = null;
     }
     return { hub, names, targets, refTo, unmatched, orderChanged, pauseChanges, inv, unknownGoods, opts, toolkit, sections,
@@ -1813,11 +1845,15 @@
         if (now && ids.has(now.id)) assignments[k] = now.id;
       }
       // Cards the file places win over what was there.
-      for (const t of p.targets) if (t.id !== null) delete assignments[`e:${t.id}`];
+      // Custom cards have no id: Sections files them by name.
+      const keysOf = (t) => t.id !== null ? [`e:${t.id}`] : t.custom ? gpCustomSectionKeys(t.type === 1, t.name, 1) : [];
+      // (The first key is where a card is filed; the rest are cleared.)
+      for (const t of p.targets) for (const k of keysOf(t)) delete assignments[k];
       p.sections.forEach((s, i) => {
         for (const ref of s.cards || []) {
           const t = p.refTo.get(ref);
-          if (t && t.id !== null) assignments[`e:${t.id}`] = sections[i].id;
+          const k = t && keysOf(t)[0];
+          if (k) assignments[k] = sections[i].id;
         }
       });
       store.profiles[key] = Object.assign({}, old, { sections, assignments });
